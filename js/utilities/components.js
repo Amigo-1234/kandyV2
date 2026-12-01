@@ -40,8 +40,13 @@
         '<img src="' + esc(KT.url(logo)) + '" alt="" loading="lazy" decoding="async"></span>';
     }
     var style = p.color ? ' style="--mono:' + esc(p.color) + ";--mono-ink:" + esc(p.ink || "#fff") + '"' : "";
+    /* Long codes (e.g. "ACCESS") would overflow the disc: use initials. */
+    var text = p.short || p.name;
+    if (text.length > 5) {
+      text = p.name.split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 3).toUpperCase();
+    }
     return '<span class="umono' + (size ? " umono--" + size : "") + '"' + style + ' aria-hidden="true">' +
-      esc(p.short || p.name) + "</span>";
+      esc(text) + "</span>";
   }
 
   function sampleTag() {
