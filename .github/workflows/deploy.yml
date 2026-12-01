@@ -126,9 +126,14 @@ jobs:
           [ -n "$dest" ] || { echo "::error::Destination secret is empty"; exit 1; }
           case "$dest" in /|/home|/home/|*..*) echo "::error::Refusing destination '$dest'"; exit 1 ;; esac
           if [ "$TARGET" = "preview" ]; then
-            # Preview must live OUTSIDE public_html: Apache applies parent
-            # .htaccess files (the WordPress rules) to anything inside it.
-            case "$dest" in *public_html*) echo "::error::Preview destination must be outside public_html"; exit 1 ;; esac
+            # The host forces subdomain docroots inside public_html, so ONE
+            # dedicated folder is allowed there (its own .htaccess cancels the
+            # live site's rules — deploy/preview.htaccess). public_html itself,
+            # or any other folder in it, is refused.
+            case "$dest" in
+              */public_html/preview.kandystreats.com.ng|*/public_html/preview.kandystreats.com.ng/) ;;
+              *public_html*) echo "::error::Preview destination inside public_html must be public_html/preview.kandystreats.com.ng"; exit 1 ;;
+            esac
           else
             [ "$PROTOCOL" = "ftps" ] || case "$dest" in */public_html|*/public_html/) ;;
               *) echo "::error::Production DEPLOY_PATH must end in /public_html"; exit 1 ;; esac

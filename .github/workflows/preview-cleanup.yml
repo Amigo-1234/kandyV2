@@ -29,7 +29,10 @@ jobs:
           if [ "$PROTOCOL" != "ssh" ]; then echo "::notice::FTPS: remove branches/<slug> manually in cPanel"; exit 0; fi
           slug=$(printf '%s' "${REF#feature/}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-40)
           [ -n "$slug" ] || exit 0
-          case "$DEPLOY_PATH" in *public_html*|""|/) echo "::error::Refusing path"; exit 1 ;; esac
+          case "$DEPLOY_PATH" in
+            */public_html/preview.kandystreats.com.ng|*/public_html/preview.kandystreats.com.ng/) ;;
+            *public_html*|""|/) echo "::error::Refusing path"; exit 1 ;;
+          esac
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts

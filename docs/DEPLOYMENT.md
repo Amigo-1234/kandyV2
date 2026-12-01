@@ -53,7 +53,7 @@ Create two environments, `preview` and `production`.
 | `DEPLOY_USER` | ssh | cPanel username |
 | `DEPLOY_SSH_KEY` | ssh | private key (deploy-only key, no passphrase) |
 | `DEPLOY_KNOWN_HOSTS` | ssh | output of `ssh-keyscan -p PORT HOST`, verified against the server fingerprint |
-| `DEPLOY_PATH` | ssh | absolute docroot, e.g. preview `/home/kandystr/preview.kandystreats.com.ng` |
+| `DEPLOY_PATH` | ssh | absolute docroot, e.g. preview `/home/kandystr/public_html/preview.kandystreats.com.ng` |
 | `FTP_SERVER` | ftps | FTP hostname |
 | `FTP_USERNAME` / `FTP_PASSWORD` | ftps | a dedicated FTP account |
 | `FTP_SERVER_DIR` | ftps | target dir relative to that account's home, ending in `/` (usually `./`) |
@@ -73,9 +73,15 @@ deployment branches = `main` only.
   `php.ini` and `error_log` are never overwritten or deleted.
 - Preview deploys mirror exactly (stale files removed, except `branches/`).
   **Production deploys never delete anything** — they only add or overwrite.
-- The workflow refuses a preview path inside `public_html` (parent `.htaccess`
-  rules, including the WordPress ones, would apply) and a production path not
+- Smartweb forces subdomain docroots inside `public_html`, so the preview
+  lives in `public_html/preview.kandystreats.com.ng`. That folder's own
+  `.htaccess` (template: `deploy/preview.htaccess`) cancels the live site's
+  WordPress/SpeedyCache rules, refuses requests not addressed to
+  `preview.kandystreats.com.ng`, and disables caching. The workflow refuses
+  any other preview path inside `public_html`, and a production path not
   ending in `/public_html`.
+- Production deploys never delete, so they cannot remove the preview folder
+  or the WordPress install that share `public_html`.
 - After upload it fetches `/version.json` and fails unless the new commit is live.
 
 ## Rollback
