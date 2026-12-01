@@ -100,6 +100,7 @@ All tokens live at the top of `css/global.css`.
 ├── firebase.json / .firebaserc
 ├── types/models.js             JSDoc typedefs for the type check
 ├── docs/INTEGRATION.md         what came from V1, and what is left
+├── docs/UTILITIES.md           Utilities (airtime, data, bills) — Phase 1 UI
 └── assets/
     ├── logo/                   the real Kandy's logo + favicons
     └── images/food/            real Kandy's photography, ported from V1
@@ -118,8 +119,9 @@ its own content, `<div data-footer>`, and a `data-page` attribute that tells
 Mobile was designed as its own target, not derived from the desktop layout.
 Below 768px the site switches to an app shell:
 
-- **Bottom tab bar** — Home, Menu, Cart, Orders, Account, with a pink active
-  pill and a live cart badge.
+- **Bottom tab bar** — Home, Menu, Utilities, Orders, Account, with a pink
+  active pill. The basket stays one tap away through the header cart button
+  (live badge), the sticky "View basket" bar and the Cart row in the sheet.
 - **Sticky basket bar** — slides up above the tab bar as soon as the basket
   has something in it; shows count and running total.
 - **Sheet navigation** — a full-height panel with the delivery address,

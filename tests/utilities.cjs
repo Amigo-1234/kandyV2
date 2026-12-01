@@ -1,0 +1,94 @@
+// Run: node tests/utilities.cjs
+// Pure checks for the Utilities front end: validation rules, the demo
+// catalogue's integrity, and the Phase 1 service guarantees (no purchase can
+// succeed, no customer is ever "verified", history is never seeded).
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+
+const sandbox = { window: {}, console, setTimeout, Promise, JSON, Math, Date };
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+for (const f of ['js/lib/utilities.js', 'js/data/utilities-demo.js', 'js/utilities/service.js']) {
+  vm.runInContext(fs.readFileSync(f, 'utf8'), sandbox, { filename: f });
+}
+const { KT } = sandbox;
+const U = KT.utilitiesRules;
+let n = 0;
+const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
+const ok = (c, m) => { assert.ok(c, m); n++; };
+
+(async () => {
+  // ---- phone
+  eq(U.localPhone('+234 803 123 4567'), '08031234567');
+  eq(U.localPhone('2348031234567'), '08031234567');
+  eq(U.localPhone('8031234567'), '08031234567');
+  eq(U.localPhone('0803-123-4567'), '08031234567');
+  eq(U.localPhone('0603 123 4567'), '');
+  eq(U.localPhone('080312345'), '');
+  eq(U.formatPhone('08031234567'), '0803 123 4567');
+  eq(U.detectNetwork('08031234567'), 'mtn');
+  eq(U.detectNetwork('07021234567'), null);
+  eq(U.detectNetwork('07025123456'), 'mtn', 'longest prefix');
+  eq(U.detectNetwork('0805'), 'glo', 'guess while typing');
+  eq(U.detectNetwork('+2347011234567'), 'airtel');
+  eq(U.detectNetwork('09091234567'), '9mobile');
+
+  // ---- amounts
+  eq(U.parseAmount('₦1,500'), 1500);
+  ok(Number.isNaN(U.parseAmount('15.5')));
+  eq(U.amountError('', { min: 50, max: 100 }), 'Enter an amount.');
+  ok(U.amountError(10, { min: 50, max: 100 }).includes('minimum'));
+  ok(U.amountError(1000, { min: 50, max: 100 }).includes('maximum'));
+  eq(U.amountError('75', { min: 50, max: 100 }), null);
+
+  // ---- accounts
+  const meter = { label: 'Meter number', minLength: 11, maxLength: 13, numeric: true };
+  eq(U.accountError('45123345678', meter), null);
+  ok(U.accountError('1234', meter).includes('11–13'));
+  eq(U.accountError('4512a345678', meter), 'Use digits only.');
+  eq(U.accountError('', meter), 'Enter your meter number.');
+  eq(U.accountError('AB12345', { label: 'Account ID', minLength: 6, maxLength: 20, numeric: false }), null);
+  eq(U.groupDigits('45123345678'), '4512 3345 678');
+
+  // ---- demo catalogue: every price is a positive whole number and flagged demo
+  const D = KT.utilitiesDemo;
+  eq(D.SOURCE, 'demo');
+  for (const net of D.networks) {
+    const plans = D.data.plans[net.id];
+    ok(plans.length > 0, 'plans for ' + net.id);
+    for (const c of D.data.categories) ok(plans.some(p => p.category === c.id), net.id + ' has ' + c.id);
+    for (const p of plans) ok(p.demo === true && Number.isInteger(p.price) && p.price > 0, 'plan ' + p.id);
+  }
+  for (const group of [D.cable.providers, D.internet.providers]) {
+    for (const pr of group) {
+      ok(pr.account && pr.account.minLength <= pr.account.maxLength, 'account rule ' + pr.id);
+      for (const p of pr.packages) ok(p.demo === true && p.price > 0, 'package ' + p.id);
+    }
+  }
+  const ids = new Set();
+  for (const d of D.electricity.discos) { ok(!ids.has(d.id)); ids.add(d.id); }
+  ok(!JSON.stringify(D).match(/"(name|customer)":\s*"(Mr|Mrs|Chief)/), 'no fabricated customers');
+
+  // ---- Phase 1 service guarantees
+  const svc = KT.utilities.service;
+  eq(svc.mode, 'demo');
+  const cat = await svc.catalogue('data');
+  eq(cat.source, 'demo');
+  cat.networks.length = 0; // mutation must not leak into the cache
+  eq((await svc.catalogue('data')).networks.length, 4);
+  await assert.rejects(svc.catalogue('nope'), e => e.code === 'INVALID_REQUEST'); n++;
+  const v = await svc.verifyCustomer({ service: 'electricity', provider: 'bedc', account: '45123345678' });
+  eq(v.status, 'unavailable'); eq(v.customer, undefined);
+  await assert.rejects(svc.purchase({ service: 'airtime', provider: 'mtn', account: '08031234567', amount: 100, clientRef: 'x' }),
+    e => e.code === 'PAYMENTS_UNAVAILABLE'); n++;
+  await assert.rejects(svc.purchase({ service: 'airtime' }), e => e.code === 'INVALID_REQUEST'); n++;
+  eq((await svc.history()).length, 0);
+  for (const k of ['pending', 'processing', 'successful', 'failed', 'reversed', 'unavailable']) {
+    ok(svc.STATUSES[k] && svc.STATUSES[k].label, 'status ' + k);
+  }
+  const live = KT.utilities.createService(KT.utilities.adapters.live);
+  await assert.rejects(live.purchase({ service: 'airtime', account: '1', amount: 1 })); n++;
+
+  console.log('utilities: ' + n + ' checks passed');
+})().catch(e => { console.error(e); process.exit(1); });
