@@ -6,3 +6,6 @@ node_modules/
 !.env.example
 coverage/
 
+
+# Deploy build output
+dist/

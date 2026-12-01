@@ -1,0 +1,242 @@
+# ==========================================================================
+# Kandy's Treats — deploy to cPanel
+# --------------------------------------------------------------------------
+#   push develop      → preview root     https://preview.kandystreats.com.ng/
+#   push feature/**   → branch preview   https://preview.kandystreats.com.ng/branches/<slug>/
+#   push main         → production       https://kandystreats.com.ng/
+#                       ONLY when repo variable PRODUCTION_DEPLOY_ENABLED is
+#                       "true" AND a reviewer approves the `production`
+#                       environment. Until then a push to main deploys nothing.
+#   manual run        → any ref to preview or production (this is ROLLBACK:
+#                       pick the last good commit / tag and run it).
+#
+# Transport is chosen per environment by the variable DEPLOY_PROTOCOL:
+#   ssh   rsync over SSH (preferred): server backup before each deploy,
+#         precise deletes, branch-preview cleanup.
+#   ftps  FTP-Deploy-Action over explicit TLS: use when SSH is unavailable.
+#         Use an FTP account whose home IS the target directory.
+#
+# No credential lives in this file. Everything sensitive is an Actions
+# secret on the matching GitHub Environment (see docs/DEPLOYMENT.md).
+# ==========================================================================
+name: Deploy
+
+on:
+  push:
+    branches: [develop, main, "feature/**"]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Where to deploy"
+        type: choice
+        options: [preview, production]
+        default: preview
+      ref:
+        description: "Branch, tag or commit SHA to deploy (rollback = an older good commit)"
+        required: true
+        default: develop
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve target
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.r.outputs.environment }}
+      ref: ${{ steps.r.outputs.ref }}
+      subdir: ${{ steps.r.outputs.subdir }}
+      skip: ${{ steps.r.outputs.skip }}
+    steps:
+      - id: r
+        env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          IN_TARGET: ${{ inputs.target }}
+          IN_REF: ${{ inputs.ref }}
+          PROD_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+        run: |
+          set -euo pipefail
+          env_name=preview; ref="$GITHUB_SHA"; subdir=""; skip=false
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            env_name="$IN_TARGET"; ref="$IN_REF"
+          elif [ "$BRANCH" = "main" ]; then
+            env_name=production
+          elif [[ "$BRANCH" == feature/* ]]; then
+            slug=$(printf '%s' "${BRANCH#feature/}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-40)
+            [ -n "$slug" ] || { echo "::error::Could not derive a slug from $BRANCH"; exit 1; }
+            subdir="branches/$slug"
+          fi
+          if [ "$env_name" = "production" ] && [ "$PROD_ENABLED" != "true" ]; then
+            echo "::notice::Production deploys are disabled (set repo variable PRODUCTION_DEPLOY_ENABLED=true to enable). Nothing deployed."
+            skip=true
+          fi
+          {
+            echo "environment=$env_name"; echo "ref=$ref"; echo "subdir=$subdir"; echo "skip=$skip"
+          } >> "$GITHUB_OUTPUT"
+          echo "→ $env_name ${subdir:-(root)} @ $ref"
+
+  deploy:
+    name: Deploy ${{ needs.resolve.outputs.environment }} ${{ needs.resolve.outputs.subdir }}
+    needs: resolve
+    if: needs.resolve.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.resolve.outputs.environment }}
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: deploy-${{ needs.resolve.outputs.environment }}-${{ needs.resolve.outputs.subdir || 'root' }}
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ needs.resolve.outputs.environment }}
+      SUBDIR: ${{ needs.resolve.outputs.subdir }}
+      PROTOCOL: ${{ vars.DEPLOY_PROTOCOL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tests
+        run: |
+          for t in tests/utilities.cjs tests/preview-guard.cjs; do
+            if [ -f "$t" ]; then node "$t"; fi
+          done
+
+      - name: Build
+        run: |
+          echo "DEPLOY_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          bash scripts/build-site.sh "$TARGET" dist
+
+      # ---- Guard rails: refuse obviously wrong destinations ---------------
+      - name: Check destination
+        env:
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          FTP_SERVER_DIR: ${{ secrets.FTP_SERVER_DIR }}
+        run: |
+          set -euo pipefail
+          case "$PROTOCOL" in ssh) dest="$DEPLOY_PATH" ;; ftps) dest="$FTP_SERVER_DIR" ;;
+            "") echo "::notice::Hosting not configured yet for '$TARGET' (no DEPLOY_PROTOCOL variable) — built and tested, nothing uploaded."
+                echo "SKIP_UPLOAD=1" >> "$GITHUB_ENV"; exit 0 ;;
+            *) echo "::error::DEPLOY_PROTOCOL must be ssh or ftps, got '$PROTOCOL'"; exit 1 ;; esac
+          [ -n "$dest" ] || { echo "::error::Destination secret is empty"; exit 1; }
+          case "$dest" in /|/home|/home/|*..*) echo "::error::Refusing destination '$dest'"; exit 1 ;; esac
+          if [ "$TARGET" = "preview" ]; then
+            # The host forces subdomain docroots inside public_html, so ONE
+            # dedicated folder is allowed there (its own .htaccess cancels the
+            # live site's rules — deploy/preview.htaccess). public_html itself,
+            # or any other folder in it, is refused.
+            case "$dest" in
+              */public_html/preview.kandystreats.com.ng|*/public_html/preview.kandystreats.com.ng/) ;;
+              *public_html*) echo "::error::Preview destination inside public_html must be public_html/preview.kandystreats.com.ng"; exit 1 ;;
+            esac
+          else
+            [ "$PROTOCOL" = "ftps" ] || case "$dest" in */public_html|*/public_html/) ;;
+              *) echo "::error::Production DEPLOY_PATH must end in /public_html"; exit 1 ;; esac
+          fi
+
+      # ---- SSH + rsync ----------------------------------------------------
+      - name: Prepare SSH
+        if: env.SKIP_UPLOAD != '1' && env.PROTOCOL == 'ssh'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [ -n "$KNOWN_HOSTS" ] || { echo "::error::DEPLOY_KNOWN_HOSTS is required (no blind host trust)"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Back up current site (server-side)
+        if: env.SKIP_UPLOAD != '1' && env.PROTOCOL == 'ssh' && env.SUBDIR == ''
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          keep=5; [ "$TARGET" = "production" ] && keep=3
+          stamp="$(date -u +%Y%m%d-%H%M%S)-${DEPLOY_SHA:0:7}"
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" -o BatchMode=yes "$USER@$HOST" \
+            "set -e; d=\$HOME/deploy-backups/$TARGET; mkdir -p \"\$d\"; \
+             if [ -d '$DEPLOY_PATH' ]; then tar -czf \"\$d/$stamp.tar.gz\" -C '$DEPLOY_PATH' --exclude=./branches . ; fi; \
+             ls -1t \"\$d\"/*.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | xargs -r rm -f --; ls -1t \"\$d\" | head -n $keep"
+
+      - name: Upload (rsync)
+        if: env.SKIP_UPLOAD != '1' && env.PROTOCOL == 'ssh'
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          dest="${DEPLOY_PATH%/}${SUBDIR:+/$SUBDIR}"
+          # Server-owned files are never overwritten or deleted.
+          protect=(--filter='P .htaccess' --filter='P .htpasswd' --filter='P /.well-known/'
+                   --filter='P /cgi-bin/' --filter='P .user.ini' --filter='P php.ini'
+                   --filter='P error_log' --filter='P .ftpquota' --filter='P /branches/')
+          # Preview: exact mirror (stale files removed). Production: add and
+          # overwrite only — never delete what is already live.
+          del=(); [ "$TARGET" = "preview" ] && del=(--delete-after)
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" -o BatchMode=yes "$USER@$HOST" "mkdir -p '$dest'"
+          rsync -rltz --omit-dir-times --chmod=D755,F644 "${del[@]}" "${protect[@]}" --stats \
+            -e "ssh -i $HOME/.ssh/deploy_key -p ${PORT:-22} -o BatchMode=yes" \
+            dist/ "$USER@$HOST:$dest/"
+
+      # ---- FTPS -------------------------------------------------------------
+      - name: Upload (FTPS)
+        if: env.SKIP_UPLOAD != '1' && env.PROTOCOL == 'ftps'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./dist/
+          server-dir: ${{ format('{0}{1}', secrets.FTP_SERVER_DIR, needs.resolve.outputs.subdir != '' && format('{0}/', needs.resolve.outputs.subdir) || '') }}
+          # Only files this action uploaded before are ever deleted; these are
+          # additionally never touched.
+          exclude: |
+            **/.htaccess
+            **/.htpasswd
+            .well-known/**
+            cgi-bin/**
+            branches/**
+          dangerous-clean-slate: false
+
+      # ---- Verify -------------------------------------------------------------
+      - name: Verify deployed version
+        if: env.SKIP_UPLOAD != '1'
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          BASIC_AUTH: ${{ secrets.PREVIEW_BASIC_AUTH }}
+        run: |
+          set -uo pipefail
+          [ -n "$SITE_URL" ] || { echo "::warning::SITE_URL variable not set — skipping verification"; exit 0; }
+          url="${SITE_URL%/}/${SUBDIR:+$SUBDIR/}version.json"
+          auth=(); [ -n "$BASIC_AUTH" ] && auth=(-u "$BASIC_AUTH")
+          for i in 1 2 3 4 5; do
+            body=$(curl -fsS "${auth[@]}" -H 'Cache-Control: no-cache' "$url?t=$(date +%s)" || true)
+            if printf '%s' "$body" | grep -q "$DEPLOY_SHA"; then echo "✓ $url serves $DEPLOY_SHA"; exit 0; fi
+            sleep 6
+          done
+          echo "::error::$url did not report commit $DEPLOY_SHA (got: ${body:-nothing})"; exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### $TARGET deploy"
+            echo "- commit: \`${DEPLOY_SHA:-?}\`"
+            echo "- path: ${SUBDIR:-(root)}"
+            echo "- protocol: $PROTOCOL"
+            echo "- URL: ${{ vars.SITE_URL }}/${SUBDIR:+$SUBDIR/}"
+          } >> "$GITHUB_STEP_SUMMARY"
