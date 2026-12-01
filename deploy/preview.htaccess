@@ -1,0 +1,52 @@
+# ==========================================================================
+# Kandy's Treats PREVIEW — .htaccess for the preview document root
+# --------------------------------------------------------------------------
+# Smartweb's cPanel forces subdomain document roots inside public_html, so
+# the preview lives at /home/kandystr/public_html/preview.kandystreats.com.ng.
+# Apache/LiteSpeed would otherwise apply the LIVE site's public_html/.htaccess
+# here too (WordPress fallback, SpeedyCache rewrites, 15-day cache headers).
+# This file cancels all of that for the preview folder only.
+#
+# HOW TO INSTALL: cPanel Directory Privacy writes its own Auth* lines into
+# this folder's .htaccess. Keep those lines and paste this block BELOW them.
+# Deployments never upload, overwrite or delete .htaccess.
+# ==========================================================================
+
+DirectoryIndex index.html
+Options -Indexes
+
+# Turning the engine on in this folder REPLACES the parent's rewrite rules
+# (they are not inherited without "RewriteOptions Inherit").
+RewriteEngine On
+
+# Answer only on the preview hostname. The same folder is also reachable as
+# kandystreats.com.ng/preview.kandystreats.com.ng/ — refuse that.
+RewriteCond %{HTTP_HOST} !^preview\.kandystreats\.com\.ng$ [NC]
+RewriteRule ^ - [R=404,L]
+
+# HTTPS only (the parent's redirect no longer applies here).
+RewriteCond %{HTTPS} !=on
+RewriteCond %{REQUEST_URI} !^/\.well-known/
+RewriteRule ^(.*)$ https://preview.kandystreats.com.ng/$1 [R=301,L]
+
+# Never indexed, never cached — reviewers must always see the latest deploy.
+<IfModule mod_expires.c>
+  ExpiresActive Off
+</IfModule>
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow"
+  Header unset x-speedycache-source
+  Header unset Cache-Tag
+  Header unset CDN-Cache-Control
+  Header set Cache-Control "no-cache, must-revalidate"
+</IfModule>
+# Repeated inside FilesMatch because the parent's FilesMatch header rules are
+# applied after plain directives and would otherwise win.
+<FilesMatch "\.(html|js|css|json|webmanifest|txt)$">
+  <IfModule mod_headers.c>
+    Header unset x-speedycache-source
+    Header unset Cache-Tag
+    Header unset CDN-Cache-Control
+    Header set Cache-Control "no-cache, must-revalidate"
+  </IfModule>
+</FilesMatch>

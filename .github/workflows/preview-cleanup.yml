@@ -1,0 +1,40 @@
+# Deleting a feature/** branch removes its preview at
+# /branches/<slug>/ (SSH only — with FTPS, delete the folder in cPanel).
+name: Preview cleanup
+
+on:
+  delete:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'feature/')
+    runs-on: ubuntu-latest
+    environment: preview
+    steps:
+      - name: Remove branch preview
+        env:
+          REF: ${{ github.event.ref }}
+          PROTOCOL: ${{ vars.DEPLOY_PROTOCOL }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ "$PROTOCOL" != "ssh" ]; then echo "::notice::FTPS: remove branches/<slug> manually in cPanel"; exit 0; fi
+          slug=$(printf '%s' "${REF#feature/}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-40)
+          [ -n "$slug" ] || exit 0
+          case "$DEPLOY_PATH" in
+            */public_html/preview.kandystreats.com.ng|*/public_html/preview.kandystreats.com.ng/) ;;
+            *public_html*|""|/) echo "::error::Refusing path"; exit 1 ;;
+          esac
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" -o BatchMode=yes "$USER@$HOST" \
+            "rm -rf -- '${DEPLOY_PATH%/}/branches/$slug' && echo removed branches/$slug"
