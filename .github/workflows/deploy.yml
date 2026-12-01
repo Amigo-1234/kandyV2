@@ -199,14 +199,19 @@ jobs:
           rm -rf "$stage"; mkdir -p "$stage" "$DEST"
           tar -xzf "$archive" -C "$stage"
           [ -f "$stage/index.html" ] || { echo "upload incomplete" >&2; exit 1; }
-          if [ "$MIRROR" = 1 ]; then
-            # Remove the previous deploy, keeping server-owned files.
-            find "$DEST" -mindepth 1 -maxdepth 1 \
-              ! -name .htaccess ! -name .htpasswd ! -name .well-known ! -name cgi-bin \
-              ! -name .user.ini ! -name php.ini ! -name error_log ! -name .ftpquota \
-              ! -name branches -exec rm -rf {} +
-          fi
+          # New files go in FIRST, so the site is never half-empty mid-deploy.
           cp -a "$stage"/. "$DEST"/
+          if [ "$MIRROR" = 1 ]; then
+            # Then remove files the new build no longer has, keeping
+            # server-owned files and branch previews.
+            (cd "$DEST" && find . -type f \
+              ! -path './.well-known/*' ! -path './cgi-bin/*' ! -path './branches/*' \
+              ! -name .htaccess ! -name .htpasswd ! -name .user.ini ! -name php.ini \
+              ! -name error_log ! -name .ftpquota -print) |
+            while IFS= read -r f; do [ -e "$stage/$f" ] || rm -f -- "$DEST/$f"; done
+            find "$DEST" -mindepth 1 -type d -empty \
+              ! -path "$DEST/.well-known*" ! -path "$DEST/cgi-bin*" ! -path "$DEST/branches*" -delete
+          fi
           rm -rf "$stage" "$archive"
           echo "deployed $(find "$DEST" -path "$DEST/branches" -prune -o -type f -print | wc -l) files to $DEST (mirror=$MIRROR)"
           REMOTE
