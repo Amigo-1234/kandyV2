@@ -27,9 +27,18 @@
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  /** Coloured monogram standing in for a provider. Never a logo. */
+  /**
+   * Provider badge: the official logo when one has been added under
+   * assets/images/providers/ (listed in KT.providerLogos), otherwise a
+   * coloured monogram. Never a broken image.
+   */
   function mono(p, size) {
     if (!p) return '<span class="umono umono--empty" aria-hidden="true">' + KT.icon("more", 16) + "</span>";
+    var logo = p.logoKey && KT.providerLogos && KT.providerLogos[p.logoKey];
+    if (logo) {
+      return '<span class="umono umono--logo' + (size ? " umono--" + size : "") + '" aria-hidden="true">' +
+        '<img src="' + esc(KT.url(logo)) + '" alt="" loading="lazy" decoding="async"></span>';
+    }
     var style = p.color ? ' style="--mono:' + esc(p.color) + ";--mono-ink:" + esc(p.ink || "#fff") + '"' : "";
     return '<span class="umono' + (size ? " umono--" + size : "") + '"' + style + ' aria-hidden="true">' +
       esc(p.short || p.name) + "</span>";

@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const sandbox = { window: {}, console, setTimeout, Promise, JSON, Math, Date };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ['js/lib/utilities.js', 'js/data/utilities-demo.js', 'js/utilities/service.js']) {
+for (const f of ['js/lib/utilities.js', 'js/data/utilities-demo.js', 'js/data/provider-logos.js', 'js/utilities/service.js']) {
   vm.runInContext(fs.readFileSync(f, 'utf8'), sandbox, { filename: f });
 }
 const { KT } = sandbox;
@@ -83,6 +83,19 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
   ok(AC.pin.minLength === 4 && AC.pin.maxLength === 6);
   const acCat = await KT.utilities.service.catalogue('airtimeCash');
   eq(acCat.source, 'demo'); eq(acCat.banks.length, AC.banks.length);
+
+  // ---- provider logos: manifest matches the folder, every file exists, and
+  // every key belongs to a real provider in the catalogue
+  const { execFileSync } = require('node:child_process');
+  execFileSync(process.execPath, ['scripts/provider-logos.cjs', '--check'], { stdio: 'pipe' }); n++;
+  const keys = new Set([].concat(D.networks, D.airtimeCash.banks, D.electricity.discos,
+    D.cable.providers, D.internet.providers).map(p => p.logoKey));
+  ok(keys.size >= 40, 'every provider has a logo key');
+  for (const [key, file] of Object.entries(KT.providerLogos)) {
+    ok(keys.has(key), 'logo ' + key + ' matches a provider id');
+    ok(fs.existsSync(file), 'logo file exists: ' + file);
+  }
+  ok(D.airtimeCash.networks.every(nw => nw.logoKey), 'cash networks carry logo keys');
 
   // ---- Phase 1 service guarantees
   const svc = KT.utilities.service;

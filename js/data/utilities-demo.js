@@ -155,6 +155,18 @@
     return { id: b[0], name: b[1], short: b[2], region: b[3] || "Commercial bank" };
   });
 
+  /* Logo lookup key for each provider: assets/images/providers/<group>/<id>.*
+     A logo is only shown if that file exists (see js/data/provider-logos.js). */
+  function tag(list, group) {
+    list.forEach(function (p) { p.logoKey = group + "/" + p.id; });
+    return list;
+  }
+  tag(networks, "networks");
+  tag(banks, "banks");
+  tag(discos, "discos");
+  tag(cable, "cable");
+  tag(internet, "internet");
+
   KT.utilitiesDemo = {
     /** Shown in the UI wherever this data appears. */
     SOURCE: "demo",
