@@ -11,8 +11,8 @@
 #                       pick the last good commit / tag and run it).
 #
 # Transport is chosen per environment by the variable DEPLOY_PROTOCOL:
-#   ssh   rsync over SSH (preferred): server backup before each deploy,
-#         precise deletes, branch-preview cleanup.
+#   ssh   tar streamed over SSH (the host has no rsync): server backup
+#         before each deploy, staged copy, branch-preview cleanup.
 #   ftps  FTP-Deploy-Action over explicit TLS: use when SSH is unavailable.
 #         Use an FTP account whose home IS the target directory.
 #
@@ -168,7 +168,7 @@ jobs:
              if [ -d '$DEPLOY_PATH' ]; then tar -czf \"\$d/$stamp.tar.gz\" -C '$DEPLOY_PATH' --exclude=./branches . ; fi; \
              ls -1t \"\$d\"/*.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | xargs -r rm -f --; ls -1t \"\$d\" | head -n $keep"
 
-      - name: Upload (rsync)
+      - name: Upload (SSH + tar)
         if: env.SKIP_UPLOAD != '1' && env.PROTOCOL == 'ssh'
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
@@ -177,18 +177,36 @@ jobs:
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
           set -euo pipefail
+          # The host has no rsync. The build is uploaded as one archive to a
+          # staging folder in $HOME (outside public_html), checked, then
+          # copied into place by a script sent over the same SSH login.
           dest="${DEPLOY_PATH%/}${SUBDIR:+/$SUBDIR}"
-          # Server-owned files are never overwritten or deleted.
-          protect=(--filter='P .htaccess' --filter='P .htpasswd' --filter='P /.well-known/'
-                   --filter='P /cgi-bin/' --filter='P .user.ini' --filter='P php.ini'
-                   --filter='P error_log' --filter='P .ftpquota' --filter='P /branches/')
-          # Preview: exact mirror (stale files removed). Production: add and
-          # overwrite only — never delete what is already live.
-          del=(); [ "$TARGET" = "preview" ] && del=(--delete-after)
-          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" -o BatchMode=yes "$USER@$HOST" "mkdir -p '$dest'"
-          rsync -rltz --omit-dir-times --chmod=D755,F644 "${del[@]}" "${protect[@]}" --stats \
-            -e "ssh -i $HOME/.ssh/deploy_key -p ${PORT:-22} -o BatchMode=yes" \
-            dist/ "$USER@$HOST:$dest/"
+          mirror=0; [ "$TARGET" = "preview" ] && mirror=1
+          name="$TARGET-${DEPLOY_SHA:0:12}"
+          chmod -R u=rwX,go=rX dist
+          tar -C dist -czf "$RUNNER_TEMP/site.tgz" .
+          SSH=(ssh -i "$HOME/.ssh/deploy_key" -p "${PORT:-22}" -o BatchMode=yes "$USER@$HOST")
+          "${SSH[@]}" "mkdir -p ~/deploy-staging && cat > ~/deploy-staging/$name.tgz" < "$RUNNER_TEMP/site.tgz"
+          "${SSH[@]}" "bash -s -- '$dest' '$mirror' '$name'" <<'REMOTE'
+          set -euo pipefail
+          DEST="$1"; MIRROR="$2"; NAME="$3"
+          case "$DEST" in ""|/|"$HOME"|"$HOME/"|"$HOME/public_html"|"$HOME/public_html/")
+            if [ "$MIRROR" = 1 ]; then echo "refusing to mirror into $DEST" >&2; exit 1; fi ;; esac
+          archive="$HOME/deploy-staging/$NAME.tgz"; stage="$HOME/deploy-staging/$NAME"
+          rm -rf "$stage"; mkdir -p "$stage" "$DEST"
+          tar -xzf "$archive" -C "$stage"
+          [ -f "$stage/index.html" ] || { echo "upload incomplete" >&2; exit 1; }
+          if [ "$MIRROR" = 1 ]; then
+            # Remove the previous deploy, keeping server-owned files.
+            find "$DEST" -mindepth 1 -maxdepth 1 \
+              ! -name .htaccess ! -name .htpasswd ! -name .well-known ! -name cgi-bin \
+              ! -name .user.ini ! -name php.ini ! -name error_log ! -name .ftpquota \
+              ! -name branches -exec rm -rf {} +
+          fi
+          cp -a "$stage"/. "$DEST"/
+          rm -rf "$stage" "$archive"
+          echo "deployed $(find "$DEST" -path "$DEST/branches" -prune -o -type f -print | wc -l) files to $DEST (mirror=$MIRROR)"
+          REMOTE
 
       # ---- FTPS -------------------------------------------------------------
       - name: Upload (FTPS)
