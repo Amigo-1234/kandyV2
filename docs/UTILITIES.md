@@ -1,6 +1,6 @@
 # Utilities — Phase 1 (front end only)
 
-Airtime, data, electricity, cable TV and internet purchase screens at
+Airtime to cash, airtime, data, electricity, cable TV and internet screens at
 `pages/utilities.html`. **No payments, provider calls or database writes exist
 yet.** Every purchase ends on an honest "Payments aren't live yet" status.
 
@@ -25,6 +25,18 @@ the form.
 Existing files touched: `js/components/navbar.js` (tab bar), `js/core/kt.js`
 (icons), `js/services/auth.js` (`?next=utilities` added to the return-route
 allowlist), `README.md`.
+
+## Airtime to cash
+
+First service on the dashboard (management request). The customer picks a
+network (sample payout rate shown per network), the sending number, the
+airtime amount (live "You'll receive" estimate), their airtime **share PIN**
+(masked, never shown in summaries, cleared when the flow ends) and a bank
+account for the payout (bank picker + 10-digit account number with an
+account-name verification preview). **No wallet** — cash goes to the bank.
+Phase 2: the provider transfers the airtime with the PIN, then the payout is
+sent by bank transfer; the PIN must go only to the provider over TLS and
+must never be logged or stored.
 
 ## Phase 1 guarantees (enforced in the service, not the UI)
 

@@ -92,11 +92,12 @@
 
   function renderHome() {
     var tiles = KT.utilities.tiles.map(function (t) {
-      return '<button type="button" class="utile' + (t.soon ? " is-soon" : "") + '" data-u-tile="' + t.id + '">' +
+      return '<button type="button" class="utile' + (t.soon ? " is-soon" : "") + (t.featured ? " is-featured" : "") +
+          '" data-u-tile="' + t.id + '">' +
         '<span class="utile__icon">' + KT.icon(t.icon, 24) + "</span>" +
         '<span class="utile__label">' + t.label + "</span>" +
         '<span class="utile__sub">' + t.sub + "</span>" +
-        (t.soon ? '<span class="utag utag--soon">Soon</span>' : "") +
+        (t.soon ? '<span class="utag utag--soon">Soon</span>' : t.tag ? '<span class="utag utag--new">' + t.tag + "</span>" : "") +
       "</button>";
     }).join("");
 
@@ -105,18 +106,34 @@
         '<section class="uhero" aria-labelledby="u-home-title">' +
           '<div class="uhero__text">' +
             '<p class="eyebrow eyebrow--light">Kandy\'s Utilities</p>' +
-            '<h1 class="display-lg" id="u-home-title" tabindex="-1" data-u-focus>Top up &amp; pay bills</h1>' +
-            "<p>Airtime, data, electricity, TV and internet — in the same app as your favourite meals.</p>" +
+            '<h1 class="display-lg" id="u-home-title" tabindex="-1" data-u-focus>Top up, pay bills &amp; cash out</h1>' +
+            "<p>Airtime, data, power, TV and internet — and turn spare airtime into cash. Right next to your favourite meals.</p>" +
           "</div>" +
           '<span class="uhero__pill">' + KT.icon("sparkle", 15) + "Preview · payments launch soon</span>" +
         "</section>" +
 
         '<div class="uhome__grid">' +
           '<div class="uhome__main">' +
-            '<section class="ucard" aria-labelledby="u-svc-title">' +
-              '<div class="ucard__head"><h2 id="u-svc-title">Pay for</h2></div>' +
+            /* Airtime to cash gets its own banner: it is the newest service
+               and the one management asked to lead with. */
+            '<button type="button" class="ufeature" data-u-tile="airtimeCash">' +
+              '<span class="ufeature__ring" aria-hidden="true"></span>' +
+              '<span class="ufeature__text">' +
+                '<span class="ufeature__eyebrow">' + KT.icon("sparkle", 14) + "New on Kandy's</span>" +
+                '<strong>Turn spare airtime into cash</strong>' +
+                '<span class="ufeature__sub">Up to <b>80%</b> back, paid straight to your bank account.</span>' +
+              "</span>" +
+              '<span class="ufeature__nets" aria-hidden="true">' +
+                (KT.utilitiesDemo ? KT.utilitiesDemo.networks.map(function (n) { return ui.mono(n, "sm"); }).join("") : "") +
+              "</span>" +
+              '<span class="ufeature__cta">Convert now' + KT.icon("arrowRight", 16) + "</span>" +
+            "</button>" +
+            '<section class="ucard usvc" aria-labelledby="u-svc-title">' +
+              '<div class="ucard__head"><h2 id="u-svc-title">Services</h2>' +
+                '<span class="ucard__meta">Tap to start</span></div>' +
               '<div class="utiles">' + tiles + "</div>" +
             "</section>" +
+
 
             '<section class="ucard uhist" aria-labelledby="u-hist-title">' +
               '<div class="ucard__head"><h2 id="u-hist-title">' + KT.icon("history", 19) + "Transaction history</h2></div>" +
@@ -135,8 +152,8 @@
             '<section class="ucard uinfo" aria-labelledby="u-info-title">' +
               '<h2 id="u-info-title">' + KT.icon("info", 18) + "About this preview</h2>" +
               "<ul>" +
-                "<li>" + KT.icon("check", 15) + "<span>Explore every screen — airtime, data, power, TV and internet.</span></li>" +
-                "<li>" + KT.icon("check", 15) + "<span>Plans and packages marked <strong>Sample</strong> are illustrations, not live prices.</span></li>" +
+                "<li>" + KT.icon("check", 15) + "<span>Explore every screen — airtime to cash, airtime, data, power, TV and internet.</span></li>" +
+                "<li>" + KT.icon("check", 15) + "<span>Plans, packages and rates marked <strong>Sample</strong> are illustrations, not live prices.</span></li>" +
                 "<li>" + KT.icon("check", 15) + "<span>No payment is taken and nothing is sent to a provider yet.</span></li>" +
               "</ul>" +
             "</section>" +
@@ -281,14 +298,14 @@
             '<div class="ucard usum">' +
               "<h2>Summary</h2>" +
               '<div data-u-summary>' + (cat ? summaryHTML(flow) : KT.skeleton.lines(4)) + "</div>" +
-              '<div class="usum__total"><span>Total</span><strong data-u-total>' + totalText(flow) + "</strong></div>" +
+              '<div class="usum__total"><span>' + (flow.totalLabel || "Total") + '</span><strong data-u-total>' + totalText(flow) + "</strong></div>" +
               '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-continue' + (cat ? "" : " disabled") + ">" +
                 "Review purchase" + KT.icon("arrowRight", 18) + "</button>" +
             "</div>" +
           "</aside>" +
         "</div>" +
         '<div class="ubar">' +
-          '<div class="ubar__total"><small>Total</small><strong data-u-total>' + totalText(flow) + "</strong></div>" +
+          '<div class="ubar__total"><small>' + (flow.totalLabel || "Total") + '</small><strong data-u-total>' + totalText(flow) + "</strong></div>" +
           '<button type="button" class="btn btn--primary" data-u-continue' + (cat ? "" : " disabled") + ">Continue" +
             KT.icon("arrowRight", 18) + "</button>" +
         "</div>" +
@@ -351,7 +368,7 @@
 
   function totalText(flow) {
     var cat = cats[flow.catalogue];
-    var n = cat ? flow.amount(stateFor(flow).values, cat) : 0;
+    var n = cat ? (flow.total || flow.amount)(stateFor(flow).values, cat) : 0;
     return n > 0 ? KT.naira(n) : "₦0";
   }
 
@@ -519,10 +536,12 @@
     var verifySec = flow.sections.filter(function (s) { return s.verify; })[0];
     var vstate = verifySec && st.verify[verifySec.id];
     var payable = signedIn();
+    var sell = flow.kind === "sell";
+    var total = (flow.total || flow.amount)(st.values, cat);
 
     var cta = payable
-      ? '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-pay>' + KT.icon("lock", 18) +
-          "Pay " + KT.naira(amount) + "</button>"
+      ? '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-pay>' + KT.icon(sell ? "swap" : "lock", 18) +
+          (sell ? "Convert " + KT.naira(amount) + " airtime" : "Pay " + KT.naira(amount)) + "</button>"
       : resolving()
         ? '<button type="button" class="btn btn--primary btn--block btn--lg" disabled>' + KT.spinner(16) + "Checking your account…</button>"
         : '<a class="btn btn--primary btn--block btn--lg" href="' + KT.url("pages/login.html?next=utilities") + '">' +
@@ -537,11 +556,11 @@
             '<h2 class="sr-only" id="u-review-title">Review your purchase</h2>' +
             '<div class="ureview__hero">' +
               '<span class="ureview__icon">' + KT.icon(flow.icon, 26) + "</span>" +
-              "<small>You're paying</small>" +
+              "<small>" + (flow.reviewLabel || "You're paying") + "</small>" +
               '<strong class="ureview__amount">' + KT.naira(amount) + "</strong>" +
               "<span>" + ui.esc(flow.recipient(st.values, cat)) + "</span>" +
             "</div>" +
-            ui.rows(flow.summary(st.values, cat).concat([
+            ui.rows(flow.summary(st.values, cat).concat(flow.reviewRows ? flow.reviewRows(st.values, cat) : [
               { label: "Service fee", value: "Shown before you pay" },
               { label: "Total", value: KT.naira(amount), strong: true }
             ])) +
@@ -554,14 +573,17 @@
                 "</div>"
               : "") +
             '<p class="ureview__check">' + KT.icon("alert", 16) +
-              "<span>Check the details carefully. Top-ups and bill payments can't be reversed once delivered.</span></p>" +
+              "<span>" + (sell
+                ? "Check the number and bank details carefully. Airtime can't be returned once it has been transferred."
+                : "Check the details carefully. Top-ups and bill payments can't be reversed once delivered.") + "</span></p>" +
             (svc.isDemo ? ui.demoNote("Preview mode — utility payments are not live yet. You will not be charged.") : "") +
           "</section>" +
           '<aside class="uflow__side">' +
             '<div class="ucard usum">' +
-              "<h2>Ready to pay?</h2>" +
+              "<h2>" + (sell ? "Ready to convert?" : "Ready to pay?") + "</h2>" +
+              (sell ? '<div class="usum__total"><span>You receive</span><strong>' + KT.naira(total) + "</strong></div>" : "") +
               "<p class=\"usum__note\">" + (payable
-                ? "You'll confirm the payment on the next screen."
+                ? (sell ? "You'll confirm the conversion on the next screen." : "You'll confirm the payment on the next screen.")
                 : "Sign in to your Kandy's account to pay. You'll come straight back here.") + "</p>" +
               cta +
               '<a class="btn btn--ghost btn--block" href="#' + flow.id + '">Edit details</a>' +
@@ -569,9 +591,10 @@
           "</aside>" +
         "</div>" +
         '<div class="ubar">' +
-          '<div class="ubar__total"><small>Total</small><strong>' + KT.naira(amount) + "</strong></div>" +
+          '<div class="ubar__total"><small>' + (flow.totalLabel || "Total") + "</small><strong>" + KT.naira(total) + "</strong></div>" +
           (payable
-            ? '<button type="button" class="btn btn--primary" data-u-pay>' + KT.icon("lock", 17) + "Pay now</button>"
+            ? '<button type="button" class="btn btn--primary" data-u-pay>' + KT.icon(sell ? "swap" : "lock", 17) +
+                (sell ? "Convert now" : "Pay now") + "</button>"
             : resolving()
               ? '<button type="button" class="btn btn--primary" disabled>' + KT.spinner(16) + "</button>"
               : '<a class="btn btn--primary" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in to pay</a>') +
@@ -586,7 +609,22 @@
   function openPayment(flow) {
     var st = stateFor(flow), cat = cats[flow.catalogue];
     var amount = flow.amount(st.values, cat);
-    var panel = ui.openSheet({
+    var sell = flow.kind === "sell";
+    var panel = ui.openSheet(sell ? {
+      title: "Confirm conversion",
+      body: '<div class="upay">' +
+        '<div class="upay__swap">' +
+          '<div class="upay__leg"><small>You send</small><strong>' + KT.naira(amount) + " airtime</strong>" +
+            "<span>" + KT.icon("phone", 14) + ui.esc(KT.utilitiesRules.formatPhone(st.values.phone)) + "</span></div>" +
+          '<span class="upay__arrow" aria-hidden="true">' + KT.icon("arrowRight", 18) + "</span>" +
+          '<div class="upay__leg is-get"><small>You receive</small><strong>' + KT.naira(flow.total(st.values, cat)) + "</strong>" +
+            "<span>" + KT.icon("bank", 14) + ui.esc(flow.recipient(st.values, cat).split("→")[1] || "") + "</span></div>" +
+        "</div>" +
+        (svc.isDemo ? ui.demoNote("Airtime to cash isn't live yet. Confirming won't take any airtime, use your PIN or contact any provider.") : "") +
+        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-confirm>Confirm conversion</button>' +
+        '<button type="button" class="btn btn--ghost btn--block" data-u-close-sheet>Cancel</button>' +
+      "</div>"
+    } : {
       title: "Confirm payment",
       body: '<div class="upay">' +
         '<div class="upay__amount"><small>Amount</small><strong>' + KT.naira(amount) + "</strong>" +
@@ -605,6 +643,7 @@
       "</div>"
     });
     var btn = /** @type {HTMLButtonElement} */ (KT.qs("[data-u-confirm]", panel));
+    /* The PIN is never needed beyond this point; nothing in Phase 1 uses it. */
     btn.addEventListener("click", function () {
       var done = KT.busy(btn, "Processing…");
       if (!done) return;
@@ -632,13 +671,17 @@
   function renderDone(flow) {
     var st = stateFor(flow), cat = cats[flow.catalogue];
     var outcome = st.outcome || { status: "unavailable" };
+    /* A share PIN must not outlive the attempt it was typed for. */
+    if (st.values.pin) { delete st.values.pin; st.reviewed = false; }
     KT.mount(root,
       '<div class="uflow u-enter" data-u-flow="' + flow.id + '">' +
         flowHead(flow, "#", "Back to Utilities") +
         ui.steps("pay") +
         '<div class="uflow__narrow">' +
           ui.statusView(outcome.status, {
-            body: outcome.message || null,
+            body: outcome.message || (flow.kind === "sell" && outcome.status === "unavailable"
+              ? "Airtime to cash is launching soon. No airtime was taken, your PIN wasn't used and nothing was sent to any provider."
+              : null),
             detail: '<div class="ustatus__detail"><p class="ustatus__label">What you entered — not submitted</p>' +
               ui.rows(flow.summary(st.values, cat)) + "</div>",
             actions:
@@ -679,6 +722,34 @@
         return;
       }
       if (t.closest("[data-u-hretry]")) return loadHistory();
+
+      if (t.closest("[data-u-pinhelp]")) {
+        ui.openSheet({
+          title: "What is a share PIN?",
+          body: '<div class="usoon usoon--left">' +
+            '<span class="usoon__art">' + KT.icon("lock", 28) + "</span>" +
+            "<p>Every network lets you transfer airtime to another line. To approve a transfer, the network asks for your " +
+            "<strong>airtime share PIN</strong>: a short number you set for your line (usually 4 or 5 digits).</p>" +
+            "<p>If you've never set one, your network may use a default PIN until you change it. Your network's customer care " +
+            "or website explains how to set or reset it.</p>" +
+            "<p><strong>Kandy's only uses the PIN to move the airtime you choose to convert, and never stores it.</strong> " +
+            "Never share your bank PIN, card details or one-time codes — we will never ask for them.</p>" +
+            '<button type="button" class="btn btn--primary btn--block" data-u-close-sheet>Got it</button>' +
+          "</div>"
+        });
+        return;
+      }
+      if ((el = t.closest("[data-u-reveal]"))) {
+        var pinInput = /** @type {HTMLInputElement} */ (KT.qs('[data-u-input="' + el.getAttribute("data-u-reveal") + '"]', root));
+        if (pinInput) {
+          var show = pinInput.type === "password";
+          pinInput.type = show ? "text" : "password";
+          el.setAttribute("aria-pressed", String(show));
+          el.setAttribute("aria-label", show ? "Hide PIN" : "Show PIN");
+          el.innerHTML = KT.icon(show ? "close" : "eye", 17);
+        }
+        return;
+      }
 
       var flow = currentFlow();
       if (!flow) return;
@@ -755,6 +826,11 @@
         return;
       }
       if (sec && sec.type === "phone") return onPhone(flow, key, input.value);
+      if (sec && sec.type === "pin") {
+        var clean = rules.digits(input.value);
+        if (clean !== input.value) input.value = clean;
+        return setValue(flow, key, clean, { typing: true });
+      }
       setValue(flow, key, input.value, { typing: true });
     });
 

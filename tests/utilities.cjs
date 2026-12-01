@@ -70,6 +70,20 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
   for (const d of D.electricity.discos) { ok(!ids.has(d.id)); ids.add(d.id); }
   ok(!JSON.stringify(D).match(/"(name|customer)":\s*"(Mr|Mrs|Chief)/), 'no fabricated customers');
 
+  // ---- airtime to cash: sample rates, banks, account rules
+  const AC = D.airtimeCash;
+  eq(AC.networks.length, 4);
+  for (const net of AC.networks) ok(net.demo === true && net.rate > 0 && net.rate < 1, 'rate ' + net.id);
+  const bankIds = new Set(AC.banks.map(b => b.id));
+  eq(bankIds.size, AC.banks.length, 'banks unique');
+  ok(AC.banks.every(b => b.name && b.short), 'banks named');
+  eq(U.accountError('0123456789', AC.payoutAccount), null, 'NUBAN 10 digits');
+  ok(U.accountError('012345678', AC.payoutAccount).includes('10 digits'));
+  ok(AC.limits.min > 0 && AC.limits.max > AC.limits.min);
+  ok(AC.pin.minLength === 4 && AC.pin.maxLength === 6);
+  const acCat = await KT.utilities.service.catalogue('airtimeCash');
+  eq(acCat.source, 'demo'); eq(acCat.banks.length, AC.banks.length);
+
   // ---- Phase 1 service guarantees
   const svc = KT.utilities.service;
   eq(svc.mode, 'demo');

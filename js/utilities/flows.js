@@ -28,6 +28,81 @@
     return p ? ui().mono(p, "sm") + "<span>" + ui().esc(p.name) + "</span>" : "—";
   }
 
+  /* ---- Airtime to cash ---------------------------------------------------
+     The customer SELLS airtime: it is transferred from their line with the
+     network's share PIN and cash is paid to their bank account. No wallet:
+     payouts go straight to a bank account (Phase 1 brief). */
+  function cashQuote(v, cat) {
+    var net = byId(cat.networks, v.network);
+    var amt = Number(v.amount) || 0;
+    if (!net || !amt) return null;
+    return { rate: net.rate, receive: Math.floor(amt * net.rate) };
+  }
+  function payoutLine(v, cat) {
+    var bank = byId(cat.banks, v.bank);
+    return (bank ? bank.short + " · " : "") + (v.account ? R().groupDigits(R().cleanAccount(v.account)) : "");
+  }
+  var airtimeCash = {
+    id: "airtimeCash",
+    kind: "sell",
+    title: "Airtime to cash",
+    short: "Airtime to cash",
+    icon: "swap",
+    catalogue: "airtimeCash",
+    lede: "Turn spare airtime into money in your bank account.",
+    reviewLabel: "You're converting",
+    totalLabel: "You receive",
+    sections: [
+      { id: "network", type: "provider", key: "network", label: "Network",
+        source: function (cat) { return cat.networks; }, required: "Choose the network of the line sending airtime." },
+      { id: "phone", type: "phone", key: "phone", label: "Phone number sending the airtime", detects: "network",
+        hint: "The line the airtime will be transferred from." },
+      { id: "amount", type: "amount", key: "amount", label: "Airtime amount",
+        presets: function (cat) { return cat.presets; },
+        limits: function (cat) { return cat.limits; } },
+      { id: "receive", type: "receive", deps: ["amount", "network"], compute: cashQuote },
+      { id: "pin", type: "pin", key: "pin", label: "Airtime share PIN",
+        rule: function (cat) { return cat.pin; },
+        hint: "Used only to transfer this airtime. Kandy's never stores it." },
+      { id: "bank", type: "provider", key: "bank", label: "Pay the cash to", layout: "sheet",
+        placeholder: "Choose your bank", placeholderHint: "Where we'll send the money",
+        source: function (cat) { return cat.banks; }, resets: [], required: "Choose your bank." },
+      { id: "payout", type: "account", key: "account", label: "Account number", icon: "bank", verify: true,
+        deps: ["bank"], waitingFor: "Choose your bank first",
+        verifyHint: "When payouts launch, the account name will appear here so you can confirm it before converting.",
+        rule: function (v, cat) { return v.bank ? cat.payoutAccount : null; } }
+    ],
+    amount: function (v) { return Number(v.amount) || 0; },
+    total: function (v, cat) { var q = cashQuote(v, cat); return q ? q.receive : 0; },
+    summary: function (v, cat) {
+      var net = byId(cat.networks, v.network), q = cashQuote(v, cat);
+      return [
+        { label: "Service", value: "Airtime to cash" },
+        { label: "Network", html: provHTML(net) },
+        { label: "Sending from", value: v.phone ? R().formatPhone(v.phone) : "—" },
+        { label: "Airtime amount", value: v.amount ? KT.naira(v.amount) : "—" },
+        { label: "Rate", html: q ? Math.round(q.rate * 100) + "% " + ui().sampleTag() : "—" },
+        { label: "Paid to", value: v.bank || v.account ? payoutLine(v, cat) : "—" }
+      ];
+    },
+    reviewRows: function (v, cat) {
+      var q = cashQuote(v, cat);
+      return [
+        { label: "Share PIN", value: v.pin ? "••••" : "—" },
+        { label: "You receive", value: KT.naira(q ? q.receive : 0), strong: true }
+      ];
+    },
+    recipient: function (v, cat) {
+      return R().formatPhone(v.phone) + "  →  " + payoutLine(v, cat);
+    },
+    request: function (v, cat) {
+      var q = cashQuote(v, cat);
+      return { service: "airtimeCash", provider: v.network, account: R().localPhone(v.phone),
+        amount: Number(v.amount), payout: { bank: v.bank, account: R().cleanAccount(v.account), expected: q ? q.receive : 0 },
+        sharePin: v.pin };
+    }
+  };
+
   /* ---- Airtime ----------------------------------------------------------- */
   var airtime = {
     id: "airtime",
@@ -205,10 +280,11 @@
     accountLabel: "Customer ID", lede: "Renew your home or office broadband."
   });
 
-  var FLOWS = { airtime: airtime, data: data, electricity: electricity, cable: cable, internet: internet };
+  var FLOWS = { airtimeCash: airtimeCash, airtime: airtime, data: data, electricity: electricity, cable: cable, internet: internet };
 
   /* Dashboard tiles, in display order. `soon` tiles open an explainer. */
   var TILES = [
+    { id: "airtimeCash", label: "Airtime to cash", sub: "Sell spare airtime", icon: "swap", featured: true, tag: "New" },
     { id: "airtime", label: "Airtime", sub: "All networks", icon: "phone" },
     { id: "data", label: "Data", sub: "Bundles", icon: "signal" },
     { id: "electricity", label: "Electricity", sub: "Prepaid & postpaid", icon: "bolt" },

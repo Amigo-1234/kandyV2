@@ -135,10 +135,43 @@
     }
   ];
 
+  /* ---- Airtime to cash ----------------------------------------------------
+     SAMPLE conversion rates — the share of the airtime value paid out. Real
+     rates come from the provider at launch and change often. */
+  var cashRates = { mtn: 0.8, airtel: 0.78, glo: 0.7, "9mobile": 0.7 };
+
+  /* Payout banks: public reference data (names only, no account data). */
+  var banks = [
+    ["access", "Access Bank", "ACCESS"], ["ecobank", "Ecobank", "ECO"],
+    ["fidelity", "Fidelity Bank", "FIDELITY"], ["fcmb", "First City Monument Bank", "FCMB"],
+    ["firstbank", "First Bank", "FBN"], ["gtbank", "Guaranty Trust Bank", "GTB"],
+    ["keystone", "Keystone Bank", "KEYSTONE"], ["kuda", "Kuda", "KUDA", "Digital bank"],
+    ["moniepoint", "Moniepoint", "MONIEPOINT", "Digital bank"], ["opay", "OPay", "OPAY", "Digital bank"],
+    ["palmpay", "PalmPay", "PALMPAY", "Digital bank"], ["polaris", "Polaris Bank", "POLARIS"],
+    ["providus", "Providus Bank", "PROVIDUS"], ["stanbic", "Stanbic IBTC", "STANBIC"],
+    ["sterling", "Sterling Bank", "STERLING"], ["uba", "United Bank for Africa", "UBA"],
+    ["union", "Union Bank", "UNION"], ["wema", "Wema Bank", "WEMA"], ["zenith", "Zenith Bank", "ZENITH"]
+  ].map(function (b) {
+    return { id: b[0], name: b[1], short: b[2], region: b[3] || "Commercial bank" };
+  });
+
   KT.utilitiesDemo = {
     /** Shown in the UI wherever this data appears. */
     SOURCE: "demo",
     networks: networks,
+    airtimeCash: {
+      networks: networks.map(function (n) {
+        var copy = Object.assign({}, n);
+        copy.rate = cashRates[n.id];
+        copy.demo = true;
+        return copy;
+      }),
+      presets: [500, 1000, 2000, 5000],
+      limits: { min: 100, max: 50000 },
+      pin: { label: "Airtime share PIN", minLength: 4, maxLength: 6, numeric: true },
+      banks: banks,
+      payoutAccount: { label: "Account number", minLength: 10, maxLength: 10, numeric: true }
+    },
     airtime: {
       presets: [100, 200, 500, 1000, 2000, 5000],
       limits: { min: 50, max: 50000 }

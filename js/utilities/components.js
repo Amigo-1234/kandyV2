@@ -94,6 +94,7 @@
             return '<button type="button" role="radio" aria-checked="' + on + '" class="uprov__opt' +
               (on ? " is-on" : "") + '" data-u-pick="' + sec.key + '" data-value="' + esc(p.id) + '">' +
               mono(p) + '<span class="uprov__name">' + esc(p.name) + "</span>" +
+              (p.rate ? '<span class="uprov__rate">' + Math.round(p.rate * 100) + "%</span>" : "") +
               '<span class="uprov__tick">' + KT.icon("check", 14) + "</span></button>";
           }).join("") +
         "</div>",
@@ -262,8 +263,56 @@
         '<span class="uvcard__icon">' + KT.icon("shield", 18) + "</span>" +
         '<div class="uvcard__body">' +
           '<strong>Verification preview <span class="utag utag--soon">Soon</span></strong>' +
-          "<span>When payments launch, the registered customer name will appear here so you can confirm it before you pay.</span>" +
+          "<span>" + esc(ctx.sec.verifyHint ||
+            "When payments launch, the registered customer name will appear here so you can confirm it before you pay.") + "</span>" +
         "</div></div>";
+    }
+  };
+
+  /* ---- receive: live payout estimate (airtime to cash) ---------------- */
+  T.receive = {
+    render: function (ctx) {
+      var q = ctx.sec.compute(ctx.state.values, ctx.cat);
+      return '<div class="ufield" data-u-sec="' + ctx.sec.id + '">' +
+        '<div class="ureceive' + (q ? " is-ready" : "") + '" aria-live="polite">' +
+          '<span class="ureceive__icon">' + KT.icon("cash", 22) + "</span>" +
+          '<span class="ureceive__text"><small>You\'ll receive</small>' +
+            "<strong>" + (q ? KT.naira(q.receive) : "₦0") + "</strong></span>" +
+          '<span class="ureceive__rate">' +
+            (q ? Math.round(q.rate * 100) + "% rate" : "Pick a network") +
+            (ctx.cat.source === "demo" ? sampleTag() : "") +
+          "</span>" +
+        "</div></div>";
+    },
+    validate: function () { return null; }
+  };
+
+  /* ---- pin: masked numeric secret (airtime share PIN) ------------------
+     Never shown back, never put in the summary, cleared after the flow. */
+  T.pin = {
+    render: function (ctx) {
+      var sec = ctx.sec, id = "u-" + sec.id, rule = sec.rule(ctx.cat);
+      return fieldShell(ctx,
+        '<div class="uinput">' +
+          '<span class="uinput__pre" aria-hidden="true">' + KT.icon("lock", 17) + "</span>" +
+          '<input class="input uinput__control upin" id="' + id + '" type="password" inputmode="numeric" ' +
+            'autocomplete="off" maxlength="' + rule.maxLength + '" placeholder="' + "•".repeat(rule.minLength) + '" ' +
+            'value="' + esc(ctx.state.values[sec.key] || "") + '" data-u-input="' + sec.key + '" ' +
+            'aria-describedby="u-hint-' + sec.id + ' u-err-' + sec.id + '">' +
+          '<button type="button" class="uinput__act uinput__act--ghost" data-u-reveal="' + sec.key + '" ' +
+            'aria-label="Show PIN" aria-pressed="false">' + KT.icon("eye", 17) + "</button>" +
+        "</div>",
+        { forId: id, hint: esc(sec.hint || ""),
+          aside: '<button type="button" class="ufield__link" data-u-pinhelp>What is a share PIN?</button>' });
+    },
+    validate: function (ctx) {
+      var rule = ctx.sec.rule(ctx.cat), v = String(ctx.state.values[ctx.sec.key] || "");
+      if (!v) return "Enter your airtime share PIN.";
+      if (!/^\d+$/.test(v)) return "Use digits only.";
+      if (v.length < rule.minLength || v.length > rule.maxLength) {
+        return "Your share PIN is " + rule.minLength + "–" + rule.maxLength + " digits.";
+      }
+      return null;
     }
   };
 
