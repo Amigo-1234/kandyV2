@@ -1,0 +1,29 @@
+# Runs on every pull request and on pushes to non-deploy branches: tests and
+# both builds must pass before anything is merged into develop or main.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [develop, main, "feature/**"]   # those run inside Deploy
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests
+        run: |
+          for t in tests/utilities.cjs tests/preview-guard.cjs; do
+            if [ -f "$t" ]; then node "$t"; fi
+          done
+      - name: Build (preview and production)
+        run: |
+          bash scripts/build-site.sh preview /tmp/dist-preview
+          bash scripts/build-site.sh production /tmp/dist-production

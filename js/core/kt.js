@@ -11,6 +11,39 @@
      window.KT_BASE = '../' before scripts load. */
   KT.base = window.KT_BASE || "";
 
+  /* ---- Environment -------------------------------------------------------
+     "preview" on the staging site, "production" everywhere else. Three
+     independent signals, any ONE of which switches preview on:
+       1. window.KT_FORCE_PREVIEW — prepended to this file by
+          scripts/build-site.sh when building for preview;
+       2. a preview.* hostname;
+       3. localStorage "kt.env" = "preview" (local testing).
+     Every signal can only ADD restrictions, never remove them: preview turns
+     on the write guard in js/services/supabase.js and a visible banner. */
+  /** @type {any} */ (KT).env = (function () {
+    var flag = false;
+    try { flag = window.localStorage.getItem("kt.env") === "preview"; } catch (e) { /* private mode */ }
+    var preview = /** @type {any} */ (window).KT_FORCE_PREVIEW === true ||
+      /^preview\./i.test(window.location.hostname) || flag;
+    return { name: preview ? "preview" : "production", preview: preview };
+  })();
+
+  if (/** @type {any} */ (KT).env.preview) {
+    var showPreviewBanner = function () {
+      if (document.getElementById("kt-preview-banner")) return;
+      var bar = document.createElement("div");
+      bar.id = "kt-preview-banner";
+      bar.setAttribute("role", "note");
+      /* Inline styles: the admin app does not load the storefront CSS. */
+      bar.style.cssText = "position:relative;z-index:200;padding:7px 14px;background:#f5a524;" +
+        "color:#1c1017;font:700 12.5px/1.35 system-ui,sans-serif;text-align:center";
+      bar.textContent = "Preview site for review only — orders, payments and account changes are switched off.";
+      document.body.insertBefore(bar, document.body.firstChild);
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", showPreviewBanner);
+    else showPreviewBanner();
+  }
+
   /* ---- DOM ---------------------------------------------------------- */
 
   KT.qs = function (sel, root) {
@@ -222,6 +255,7 @@
     wallet: '<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 10h17M16 14.5h1.5"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
     sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>',
+
 
     /* ---- Brand marks (filled) ---------------------------------------- */
     instagram:
