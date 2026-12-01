@@ -1,0 +1,836 @@
+/* ==========================================================================
+   Kandy's Treats — Utilities page
+   --------------------------------------------------------------------------
+   One page, four views, driven by the URL hash so the browser Back button
+   behaves the way people expect:
+
+     #                    dashboard (services + history)
+     #<flow>              details form       e.g. #airtime
+     #<flow>/review       review screen
+     #<flow>/done         transaction status
+
+   The controller owns view state only. Catalogue, verification, purchase and
+   history all go through KT.utilities.service; markup comes from
+   KT.utilities.ui; each service's form comes from KT.utilities.flows.
+
+   PHASE 1: purchase() always answers PAYMENTS_UNAVAILABLE and this page shows
+   that honestly. Nothing here fakes a verified customer, a success or a
+   receipt.
+   ========================================================================== */
+(function (KT) {
+  "use strict";
+
+  KT.pages = KT.pages || {};
+
+  var svc, ui, flows, rules;
+  var root;
+  /** Per-flow form state survives moving between form and review. */
+  var states = {};
+  /** Catalogue slices once loaded. */
+  var cats = {};
+  var profilePhone = null;
+  var historyFilter = "all";
+  var historyRows = null; // null = loading
+  var homeVisited = false;
+
+  /* ---- Auth helpers ----------------------------------------------------- */
+
+  function signedIn() {
+    return !!(KT.auth && KT.auth.isSignedIn && KT.auth.isSignedIn());
+  }
+  function resolving() {
+    return !!(KT.authResolving && KT.authResolving());
+  }
+
+  /* ---- Routing ---------------------------------------------------------- */
+
+  function parseHash() {
+    var h = (window.location.hash || "").replace(/^#\/?/, "");
+    /* Supabase OAuth returns land on #access_token=… — not ours. */
+    if (!h || h.indexOf("=") !== -1) return { view: "home" };
+    var parts = h.split("/");
+    if (!flows[parts[0]]) return { view: "home" };
+    return { view: parts[1] === "review" ? "review" : parts[1] === "done" ? "done" : "form", flow: parts[0] };
+  }
+
+  function go(hash) {
+    if (("#" + hash) === window.location.hash) route();
+    else window.location.hash = hash;
+  }
+
+  function route() {
+    ui.closeSheet();
+    var r = parseHash();
+    document.documentElement.classList.toggle("u-in-flow", r.view !== "home");
+    if (r.view === "home") return renderHome();
+
+    var flow = flows[r.flow];
+    var st = states[flow.id];
+    /* Review / status only make sense with a completed form behind them —
+       a reload or a pasted link starts at the details step. */
+    if ((r.view === "review" || r.view === "done") && !(st && st.reviewed)) {
+      history.replaceState(null, "", "#" + flow.id);
+      return renderForm(flow);
+    }
+    if (r.view === "review") return renderReview(flow);
+    if (r.view === "done") return renderDone(flow);
+    return renderForm(flow);
+  }
+
+  function scrollTop() {
+    window.scrollTo(0, 0);
+  }
+
+  function focusHeading() {
+    var h = KT.qs("[data-u-focus]", root);
+    if (h) h.focus({ preventScroll: true });
+  }
+
+  /* ======================================================================
+     Dashboard
+     ====================================================================== */
+
+  function renderHome() {
+    var tiles = KT.utilities.tiles.map(function (t) {
+      return '<button type="button" class="utile' + (t.soon ? " is-soon" : "") + '" data-u-tile="' + t.id + '">' +
+        '<span class="utile__icon">' + KT.icon(t.icon, 24) + "</span>" +
+        '<span class="utile__label">' + t.label + "</span>" +
+        '<span class="utile__sub">' + t.sub + "</span>" +
+        (t.soon ? '<span class="utag utag--soon">Soon</span>' : "") +
+      "</button>";
+    }).join("");
+
+    KT.mount(root,
+      '<div class="uhome u-enter">' +
+        '<section class="uhero" aria-labelledby="u-home-title">' +
+          '<div class="uhero__text">' +
+            '<p class="eyebrow eyebrow--light">Kandy\'s Utilities</p>' +
+            '<h1 class="display-lg" id="u-home-title" tabindex="-1" data-u-focus>Top up &amp; pay bills</h1>' +
+            "<p>Airtime, data, electricity, TV and internet — in the same app as your favourite meals.</p>" +
+          "</div>" +
+          '<span class="uhero__pill">' + KT.icon("sparkle", 15) + "Preview · payments launch soon</span>" +
+        "</section>" +
+
+        '<div class="uhome__grid">' +
+          '<div class="uhome__main">' +
+            '<section class="ucard" aria-labelledby="u-svc-title">' +
+              '<div class="ucard__head"><h2 id="u-svc-title">Pay for</h2></div>' +
+              '<div class="utiles">' + tiles + "</div>" +
+            "</section>" +
+
+            '<section class="ucard uhist" aria-labelledby="u-hist-title">' +
+              '<div class="ucard__head"><h2 id="u-hist-title">' + KT.icon("history", 19) + "Transaction history</h2></div>" +
+              '<div class="uhist__filters" role="group" aria-label="Filter history">' +
+                [["all", "All"]].concat(Object.keys(flows).map(function (k) { return [k, flows[k].short]; }))
+                  .map(function (f) {
+                    return '<button type="button" class="chip' + (f[0] === historyFilter ? " is-active" : "") +
+                      '" aria-pressed="' + (f[0] === historyFilter) + '" data-u-hfilter="' + f[0] + '">' + f[1] + "</button>";
+                  }).join("") +
+              "</div>" +
+              '<div data-u-history aria-live="polite"></div>' +
+            "</section>" +
+          "</div>" +
+
+          '<aside class="uhome__side">' +
+            '<section class="ucard uinfo" aria-labelledby="u-info-title">' +
+              '<h2 id="u-info-title">' + KT.icon("info", 18) + "About this preview</h2>" +
+              "<ul>" +
+                "<li>" + KT.icon("check", 15) + "<span>Explore every screen — airtime, data, power, TV and internet.</span></li>" +
+                "<li>" + KT.icon("check", 15) + "<span>Plans and packages marked <strong>Sample</strong> are illustrations, not live prices.</span></li>" +
+                "<li>" + KT.icon("check", 15) + "<span>No payment is taken and nothing is sent to a provider yet.</span></li>" +
+              "</ul>" +
+            "</section>" +
+            '<div data-u-basket></div>' +
+          "</aside>" +
+        "</div>" +
+      "</div>");
+
+    paintHistory();
+    paintBasket();
+    scrollTop();
+    if (homeVisited) focusHeading();
+    homeVisited = true;
+  }
+
+  function paintHistory() {
+    var host = KT.qs("[data-u-history]", root);
+    if (!host) return;
+    KT.qsa("[data-u-hfilter]", root).forEach(function (b) {
+      var on = b.getAttribute("data-u-hfilter") === historyFilter;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+
+    if (historyRows === null || resolving()) {
+      host.innerHTML = KT.loadingLabel("Loading your utility payments…") +
+        '<ul class="uhist__list">' + ui.historySkeleton(3) + "</ul>";
+      return;
+    }
+    if (historyRows === "error") {
+      host.innerHTML = '<div class="uempty">' +
+        '<span class="uempty__art uempty__art--error">' + KT.icon("alert", 28) + "</span>" +
+        "<h3>Couldn't load your history</h3><p>Check your connection and try again.</p>" +
+        '<button type="button" class="btn btn--soft btn--sm" data-u-hretry>Try again</button></div>';
+      return;
+    }
+    if (!signedIn()) {
+      host.innerHTML = '<div class="uempty">' +
+        '<span class="uempty__art">' + KT.icon("lock", 28) + "</span>" +
+        "<h3>Sign in to see your payments</h3>" +
+        "<p>Your airtime, data and bill payments will be listed here, kept private to your account.</p>" +
+        '<a class="btn btn--primary btn--sm" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in</a></div>';
+      return;
+    }
+    var list = historyRows.filter(function (t) { return historyFilter === "all" || t.service === historyFilter; });
+    if (!list.length) {
+      var f = flows[historyFilter];
+      host.innerHTML = '<div class="uempty">' +
+        '<span class="uempty__art">' + KT.icon(f ? f.icon : "receipt", 28) + "</span>" +
+        "<h3>" + (f ? "No " + f.short.toLowerCase() + " payments yet" : "No utility payments yet") + "</h3>" +
+        "<p>When payments go live, every top-up and bill you pay will appear here with its status.</p></div>";
+      return;
+    }
+    host.innerHTML = '<ul class="uhist__list">' + list.map(function (t) { return ui.historyRow(t, flows); }).join("") + "</ul>";
+  }
+
+  function loadHistory() {
+    historyRows = null;
+    paintHistory();
+    svc.history().then(function (rows) {
+      historyRows = rows || [];
+      paintHistory();
+    }).catch(function () {
+      historyRows = "error";
+      paintHistory();
+    });
+  }
+
+  /** A quiet way back to the food side, with the live basket count. */
+  function paintBasket() {
+    var host = KT.qs("[data-u-basket]", root);
+    if (!host || !KT.cart) return;
+    var sum = KT.cart.summary ? KT.cart.summary() : null;
+    var count = sum ? sum.count : 0;
+    host.innerHTML = count > 0
+      ? '<button type="button" class="ucard ubasket" data-open-cart>' +
+          '<span class="ubasket__icon">' + KT.icon("cart", 20) + '<span class="ubasket__badge">' + count + "</span></span>" +
+          '<span class="ubasket__text"><strong>Your basket</strong><small>' + KT.plural(count, "item") + " · " +
+            KT.naira(sum.total) + "</small></span>" + KT.icon("chevronRight", 18) + "</button>"
+      : '<a class="ucard ubasket" href="' + KT.url("pages/menu.html") + '">' +
+          '<span class="ubasket__icon">' + KT.icon("grid", 20) + "</span>" +
+          '<span class="ubasket__text"><strong>Hungry too?</strong><small>Browse the Kandy\'s menu</small></span>' +
+          KT.icon("chevronRight", 18) + "</a>";
+  }
+
+  function comingSoon(tile) {
+    var panel = ui.openSheet({
+      title: tile.label,
+      body: '<div class="usoon">' +
+        '<span class="usoon__art">' + KT.icon(tile.icon, 30) + "</span>" +
+        '<span class="utag utag--soon">Coming soon</span>' +
+        "<p>" + ui.esc(tile.blurb) + "</p>" +
+        '<button type="button" class="btn btn--primary btn--block" data-u-close-sheet>Got it</button>' +
+      "</div>"
+    });
+    return panel;
+  }
+
+  /* ======================================================================
+     Details form
+     ====================================================================== */
+
+  function stateFor(flow) {
+    if (!states[flow.id]) {
+      states[flow.id] = {
+        values: Object.assign({}, flow.defaults || {}),
+        touched: {},
+        verify: {},
+        manual: {},
+        reviewed: false,
+        ref: null
+      };
+    }
+    return states[flow.id];
+  }
+
+  function ctxFor(flow, sec) {
+    return { flow: flow, sec: sec, state: stateFor(flow), cat: cats[flow.catalogue] };
+  }
+
+  function flowHead(flow, back, backLabel) {
+    return '<div class="uflow__top">' +
+      '<a class="uback" href="' + back + '" aria-label="' + backLabel + '">' + KT.icon("arrowLeft", 20) + "</a>" +
+      '<span class="uflow__icon">' + KT.icon(flow.icon, 22) + "</span>" +
+      '<div class="uflow__titles"><h1 class="display-sm" tabindex="-1" data-u-focus>' + flow.title + "</h1>" +
+        "<p>" + flow.lede + "</p></div>" +
+      (svc.isDemo ? '<span class="utag utag--demo" title="Demonstration mode">Demo</span>' : "") +
+    "</div>";
+  }
+
+  function renderForm(flow) {
+    var cat = cats[flow.catalogue];
+    KT.mount(root,
+      '<div class="uflow u-enter" data-u-flow="' + flow.id + '">' +
+        flowHead(flow, "#", "Back to Utilities") +
+        ui.steps("details") +
+        '<div class="uflow__grid">' +
+          '<form class="ucard uform" novalidate data-u-form aria-label="' + flow.title + ' details">' +
+            (cat ? formBody(flow) : ui.formSkeleton() + KT.loadingLabel("Loading " + flow.short + "…")) +
+          "</form>" +
+          '<aside class="uflow__side">' +
+            '<div class="ucard usum">' +
+              "<h2>Summary</h2>" +
+              '<div data-u-summary>' + (cat ? summaryHTML(flow) : KT.skeleton.lines(4)) + "</div>" +
+              '<div class="usum__total"><span>Total</span><strong data-u-total>' + totalText(flow) + "</strong></div>" +
+              '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-continue' + (cat ? "" : " disabled") + ">" +
+                "Review purchase" + KT.icon("arrowRight", 18) + "</button>" +
+            "</div>" +
+          "</aside>" +
+        "</div>" +
+        '<div class="ubar">' +
+          '<div class="ubar__total"><small>Total</small><strong data-u-total>' + totalText(flow) + "</strong></div>" +
+          '<button type="button" class="btn btn--primary" data-u-continue' + (cat ? "" : " disabled") + ">Continue" +
+            KT.icon("arrowRight", 18) + "</button>" +
+        "</div>" +
+      "</div>");
+    scrollTop();
+    focusHeading();
+
+    if (!cat) {
+      svc.catalogue(flow.catalogue).then(function (c) {
+        cats[flow.catalogue] = c;
+        var r = parseHash();
+        if (r.flow === flow.id && r.view === "form") renderForm(flow);
+      }).catch(function () {
+        var form = KT.qs("[data-u-form]", root);
+        if (!form) return;
+        form.innerHTML = '<div class="uempty">' +
+          '<span class="uempty__art uempty__art--error">' + KT.icon("alert", 28) + "</span>" +
+          "<h3>Couldn't load " + flow.short.toLowerCase() + " options</h3>" +
+          "<p>Check your connection and try again.</p>" +
+          '<button type="button" class="btn btn--primary btn--sm" data-u-retry>Try again</button></div>';
+      });
+      return;
+    }
+    paintMine();
+    /* Re-show errors for anything already touched (e.g. after Edit details). */
+    flow.sections.forEach(function (sec) {
+      if (stateFor(flow).touched[sec.id]) checkSection(flow, sec, false);
+    });
+  }
+
+  function formBody(flow) {
+    return flow.sections.map(function (sec) { return renderSection(flow, sec); }).join("") +
+      (svc.isDemo ? ui.demoNote("Preview mode — you can fill this in and review it, but no payment will be taken.") : "");
+  }
+
+  function renderSection(flow, sec) {
+    return ui.sections[sec.type].render(ctxFor(flow, sec));
+  }
+
+  function rerender(flow, sec) {
+    var node = KT.qs('[data-u-sec="' + sec.id + '"]', root);
+    if (!node) return;
+    var active = document.activeElement;
+    var activeKey = active && active.getAttribute && active.getAttribute("data-u-input");
+    var wrap = document.createElement("div");
+    wrap.innerHTML = renderSection(flow, sec);
+    node.replaceWith(wrap.firstElementChild);
+    if (stateFor(flow).touched[sec.id]) checkSection(flow, sec, false);
+    if (activeKey) {
+      var again = KT.qs('[data-u-input="' + activeKey + '"]', root);
+      if (again && again !== active) again.focus();
+    }
+    paintMine();
+  }
+
+  function summaryHTML(flow) {
+    var cat = cats[flow.catalogue];
+    return cat ? ui.rows(flow.summary(stateFor(flow).values, cat)) : "";
+  }
+
+  function totalText(flow) {
+    var cat = cats[flow.catalogue];
+    var n = cat ? flow.amount(stateFor(flow).values, cat) : 0;
+    return n > 0 ? KT.naira(n) : "₦0";
+  }
+
+  function paintSummary(flow) {
+    var s = KT.qs("[data-u-summary]", root);
+    if (s) s.innerHTML = summaryHTML(flow);
+    KT.qsa("[data-u-total]", root).forEach(function (t) { t.textContent = totalText(flow); });
+  }
+
+  /** Show or clear one section's error. Returns the error (or null). */
+  function checkSection(flow, sec, focus) {
+    var err = ui.sections[sec.type].validate(ctxFor(flow, sec));
+    var node = KT.qs('[data-u-sec="' + sec.id + '"]', root);
+    if (!node) return err;
+    node.classList.toggle("has-error", !!err);
+    var msg = KT.qs("[data-u-err]", node);
+    if (msg) msg.innerHTML = err ? KT.icon("alert", 14) + "<span>" + ui.esc(err) + "</span>" : "";
+    var ctl = KT.qs("input:not([disabled])", node);
+    if (ctl) {
+      if (err) ctl.setAttribute("aria-invalid", "true");
+      else ctl.removeAttribute("aria-invalid");
+    }
+    if (err && focus) {
+      var target = ctl || KT.qs("button:not([disabled])", node);
+      node.scrollIntoView({ behavior: KT.prefersReducedMotion ? "auto" : "smooth", block: "center" });
+      if (target) target.focus({ preventScroll: true });
+    }
+    return err;
+  }
+
+  function sectionByKey(flow, key) {
+    return flow.sections.filter(function (s) { return s.key === key; })[0];
+  }
+
+  /** Apply a value change and repaint whatever depends on it. */
+  function setValue(flow, key, value, opts) {
+    opts = opts || {};
+    var st = stateFor(flow);
+    if (st.values[key] === value && !opts.force) return;
+    st.values[key] = value;
+    st.reviewed = false;
+
+    var own = sectionByKey(flow, key);
+    (own && own.resets || []).forEach(function (k) { delete st.values[k]; });
+
+    /* Anything an account verification was based on invalidates it. */
+    flow.sections.forEach(function (sec) {
+      if (sec.type === "account" && st.verify[sec.id] &&
+          (key === sec.key || (sec.deps || []).indexOf(key) !== -1 || (own && (own.resets || []).indexOf(sec.key) !== -1))) {
+        delete st.verify[sec.id];
+        var slot = KT.qs('[data-u-verify-slot="' + sec.id + '"]', root);
+        if (slot) slot.innerHTML = "";
+      }
+    });
+
+    var touchedKeys = [key].concat(own && own.resets || []);
+    flow.sections.forEach(function (sec) {
+      var dep = (sec.deps || []).some(function (d) { return touchedKeys.indexOf(d) !== -1; });
+      var self = sec.key === key && !opts.typing;
+      var reset = (own && own.resets || []).indexOf(sec.key) !== -1;
+      if (dep || self || reset) rerender(flow, sec);
+    });
+    if (own && st.touched[own.id] && opts.typing) checkSection(flow, own, false);
+    paintSummary(flow);
+  }
+
+  /* ---- "My number" ------------------------------------------------------ */
+
+  function paintMine() {
+    KT.qsa("[data-u-mine]", root).forEach(function (b) {
+      b.hidden = !profilePhone;
+    });
+  }
+
+  function loadProfilePhone() {
+    if (!signedIn() || !KT.services || !KT.services.account) return;
+    KT.services.account.profile().then(function (p) {
+      var phone = p && (p.phone || p.phoneNumber);
+      profilePhone = phone && rules.isValidPhone(phone) ? rules.localPhone(phone) : null;
+      paintMine();
+    }).catch(function () { /* the button simply stays hidden */ });
+  }
+
+  /* ---- Verification ----------------------------------------------------- */
+
+  function runVerify(flow, sec) {
+    var st = stateFor(flow);
+    st.touched[sec.id] = true;
+    if (checkSection(flow, sec, true)) return;
+    var slot = KT.qs('[data-u-verify-slot="' + sec.id + '"]', root);
+    var btn = /** @type {HTMLButtonElement} */ (KT.qs('[data-u-verify="' + sec.id + '"]', root));
+    st.verify[sec.id] = { status: "loading" };
+    if (slot) slot.innerHTML = ui.sections.account.verifyCard(ctxFor(flow, sec));
+    if (btn) btn.disabled = true;
+    var req = flow.request(st.values, cats[flow.catalogue]);
+    var snapshot = st.values[sec.key];
+    svc.verifyCustomer(req).then(function (v) {
+      return v;
+    }, function (e) {
+      return { status: "error", demo: svc.isDemo, message: (e && e.message) || "Please try again." };
+    }).then(function (v) {
+      /* Ignore an answer for a number that has since been edited. */
+      if (st.values[sec.key] !== snapshot) return;
+      st.verify[sec.id] = v;
+      var s2 = KT.qs('[data-u-verify-slot="' + sec.id + '"]', root);
+      if (s2) s2.innerHTML = ui.sections.account.verifyCard(ctxFor(flow, sec));
+      var b2 = /** @type {HTMLButtonElement} */ (KT.qs('[data-u-verify="' + sec.id + '"]', root));
+      if (b2) b2.disabled = false;
+    });
+  }
+
+  /* ---- Sheet picker (DisCos) ------------------------------------------- */
+
+  function openPicker(flow, sec) {
+    var ctx = ctxFor(flow, sec);
+    var panel = ui.openSheet({
+      title: sec.label,
+      body: '<div class="usearch">' + KT.icon("search", 18) +
+          '<input class="input" type="search" placeholder="Search by name, code or state" aria-label="Search ' +
+            ui.esc(sec.label.toLowerCase()) + '" data-u-sheet-search></div>' +
+        '<div class="ulist" role="listbox" aria-label="' + ui.esc(sec.label) + '" data-u-sheet-list>' +
+          ui.sections.provider.sheetList(ctx, "") + "</div>"
+    });
+    var list = KT.qs("[data-u-sheet-list]", panel);
+    KT.qs("[data-u-sheet-search]", panel).addEventListener("input", function (e) {
+      list.innerHTML = ui.sections.provider.sheetList(ctxFor(flow, sec), /** @type {HTMLInputElement} */ (e.target).value);
+    });
+    panel.addEventListener("click", function (e) {
+      var pick = /** @type {HTMLElement} */ (e.target).closest("[data-u-pick]");
+      if (!pick) return;
+      setValue(flow, pick.getAttribute("data-u-pick"), pick.getAttribute("data-value"));
+      stateFor(flow).touched[sec.id] = true;
+      checkSection(flow, sec, false);
+    });
+  }
+
+  /* ---- Continue --------------------------------------------------------- */
+
+  function submitForm(flow) {
+    var st = stateFor(flow);
+    var first = null;
+    flow.sections.forEach(function (sec) {
+      st.touched[sec.id] = true;
+      var err = checkSection(flow, sec, false);
+      if (err && !first) first = sec;
+    });
+    if (first) {
+      /* Inline errors + focus on the first one; a toast here only covered
+         the field it was pointing at. */
+      checkSection(flow, first, true);
+      return;
+    }
+    st.reviewed = true;
+    st.ref = svc.newRef();
+    go(flow.id + "/review");
+  }
+
+  /* ======================================================================
+     Review
+     ====================================================================== */
+
+  function renderReview(flow) {
+    var st = stateFor(flow), cat = cats[flow.catalogue];
+    var amount = flow.amount(st.values, cat);
+    var verifySec = flow.sections.filter(function (s) { return s.verify; })[0];
+    var vstate = verifySec && st.verify[verifySec.id];
+    var payable = signedIn();
+
+    var cta = payable
+      ? '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-pay>' + KT.icon("lock", 18) +
+          "Pay " + KT.naira(amount) + "</button>"
+      : resolving()
+        ? '<button type="button" class="btn btn--primary btn--block btn--lg" disabled>' + KT.spinner(16) + "Checking your account…</button>"
+        : '<a class="btn btn--primary btn--block btn--lg" href="' + KT.url("pages/login.html?next=utilities") + '">' +
+            "Sign in to continue</a>";
+
+    KT.mount(root,
+      '<div class="uflow u-enter" data-u-flow="' + flow.id + '">' +
+        flowHead(flow, "#" + flow.id, "Back to details") +
+        ui.steps("review") +
+        '<div class="uflow__grid">' +
+          '<section class="ucard ureview" aria-labelledby="u-review-title">' +
+            '<h2 class="sr-only" id="u-review-title">Review your purchase</h2>' +
+            '<div class="ureview__hero">' +
+              '<span class="ureview__icon">' + KT.icon(flow.icon, 26) + "</span>" +
+              "<small>You're paying</small>" +
+              '<strong class="ureview__amount">' + KT.naira(amount) + "</strong>" +
+              "<span>" + ui.esc(flow.recipient(st.values, cat)) + "</span>" +
+            "</div>" +
+            ui.rows(flow.summary(st.values, cat).concat([
+              { label: "Service fee", value: "Shown before you pay" },
+              { label: "Total", value: KT.naira(amount), strong: true }
+            ])) +
+            (verifySec
+              ? '<div class="ureview__verify">' +
+                  (vstate && vstate.status !== "loading"
+                    ? ui.sections.account.verifyCard(ctxFor(flow, verifySec))
+                    : '<div class="uvcard uvcard--preview"><span class="uvcard__icon">' + KT.icon("shield", 18) + "</span>" +
+                      '<div class="uvcard__body"><strong>Not verified</strong><span>At launch, we will confirm the account holder\'s name with the provider before any payment.</span></div></div>') +
+                "</div>"
+              : "") +
+            '<p class="ureview__check">' + KT.icon("alert", 16) +
+              "<span>Check the details carefully. Top-ups and bill payments can't be reversed once delivered.</span></p>" +
+            (svc.isDemo ? ui.demoNote("Preview mode — utility payments are not live yet. You will not be charged.") : "") +
+          "</section>" +
+          '<aside class="uflow__side">' +
+            '<div class="ucard usum">' +
+              "<h2>Ready to pay?</h2>" +
+              "<p class=\"usum__note\">" + (payable
+                ? "You'll confirm the payment on the next screen."
+                : "Sign in to your Kandy's account to pay. You'll come straight back here.") + "</p>" +
+              cta +
+              '<a class="btn btn--ghost btn--block" href="#' + flow.id + '">Edit details</a>' +
+            "</div>" +
+          "</aside>" +
+        "</div>" +
+        '<div class="ubar">' +
+          '<div class="ubar__total"><small>Total</small><strong>' + KT.naira(amount) + "</strong></div>" +
+          (payable
+            ? '<button type="button" class="btn btn--primary" data-u-pay>' + KT.icon("lock", 17) + "Pay now</button>"
+            : resolving()
+              ? '<button type="button" class="btn btn--primary" disabled>' + KT.spinner(16) + "</button>"
+              : '<a class="btn btn--primary" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in to pay</a>') +
+        "</div>" +
+      "</div>");
+    scrollTop();
+    focusHeading();
+  }
+
+  /* ---- Payment confirmation sheet -------------------------------------- */
+
+  function openPayment(flow) {
+    var st = stateFor(flow), cat = cats[flow.catalogue];
+    var amount = flow.amount(st.values, cat);
+    var panel = ui.openSheet({
+      title: "Confirm payment",
+      body: '<div class="upay">' +
+        '<div class="upay__amount"><small>Amount</small><strong>' + KT.naira(amount) + "</strong>" +
+          "<span>" + KT.icon(flow.icon, 15) + ui.esc(flow.short + " · " + flow.recipient(st.values, cat)) + "</span></div>" +
+        '<p class="field__label">Pay with</p>' +
+        '<div class="upay__methods" role="radiogroup" aria-label="Payment method">' +
+          '<button type="button" role="radio" aria-checked="true" class="upay__method is-on">' +
+            '<span class="upay__micon">' + KT.icon("lock", 18) + "</span>" +
+            '<span class="upay__mtext"><strong>Card, bank transfer or USSD</strong><small>Secure checkout</small></span>' +
+            '<span class="upkg__radio" aria-hidden="true"></span>' +
+          "</button>" +
+        "</div>" +
+        (svc.isDemo ? ui.demoNote("Utility payments aren't live yet. Confirming will not charge you or contact any provider.") : "") +
+        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-confirm>Confirm payment · ' + KT.naira(amount) + "</button>" +
+        '<button type="button" class="btn btn--ghost btn--block" data-u-close-sheet>Cancel</button>' +
+      "</div>"
+    });
+    var btn = /** @type {HTMLButtonElement} */ (KT.qs("[data-u-confirm]", panel));
+    btn.addEventListener("click", function () {
+      var done = KT.busy(btn, "Processing…");
+      if (!done) return;
+      var req = Object.assign(flow.request(st.values, cat), { clientRef: st.ref || svc.newRef() });
+      svc.purchase(req).then(function () {
+        /* Unreachable in Phase 1 — the demo adapter always refuses. */
+        st.outcome = { status: "pending" };
+      }, function (e) {
+        st.outcome = {
+          status: e && e.code === svc.CODES.PAYMENTS_UNAVAILABLE ? "unavailable" : "failed",
+          message: e && e.code === svc.CODES.PAYMENTS_UNAVAILABLE ? null : (e && e.message)
+        };
+      }).then(function () {
+        done();
+        ui.closeSheet();
+        go(flow.id + "/done");
+      });
+    });
+  }
+
+  /* ======================================================================
+     Status
+     ====================================================================== */
+
+  function renderDone(flow) {
+    var st = stateFor(flow), cat = cats[flow.catalogue];
+    var outcome = st.outcome || { status: "unavailable" };
+    KT.mount(root,
+      '<div class="uflow u-enter" data-u-flow="' + flow.id + '">' +
+        flowHead(flow, "#", "Back to Utilities") +
+        ui.steps("pay") +
+        '<div class="uflow__narrow">' +
+          ui.statusView(outcome.status, {
+            body: outcome.message || null,
+            detail: '<div class="ustatus__detail"><p class="ustatus__label">What you entered — not submitted</p>' +
+              ui.rows(flow.summary(st.values, cat)) + "</div>",
+            actions:
+              '<a class="btn btn--primary btn--block" href="#">Back to Utilities</a>' +
+              '<a class="btn btn--ghost btn--block" href="#' + flow.id + '">Edit details</a>'
+          }) +
+        "</div>" +
+      "</div>");
+    scrollTop();
+    var h = KT.qs("#u-status-title", root);
+    if (h) h.focus({ preventScroll: true });
+  }
+
+  /* ======================================================================
+     Events — one delegated listener set on the page root
+     ====================================================================== */
+
+  function currentFlow() {
+    var r = parseHash();
+    return r.flow ? flows[r.flow] : null;
+  }
+
+  function bind() {
+    root.addEventListener("click", function (e) {
+      var t = /** @type {HTMLElement} */ (e.target);
+      var el;
+
+      if ((el = t.closest("[data-u-tile]"))) {
+        var id = el.getAttribute("data-u-tile");
+        var tile = KT.utilities.tiles.filter(function (x) { return x.id === id; })[0];
+        if (tile && tile.soon) comingSoon(tile);
+        else go(id);
+        return;
+      }
+      if ((el = t.closest("[data-u-hfilter]"))) {
+        historyFilter = el.getAttribute("data-u-hfilter");
+        paintHistory();
+        return;
+      }
+      if (t.closest("[data-u-hretry]")) return loadHistory();
+
+      var flow = currentFlow();
+      if (!flow) return;
+
+      if (t.closest("[data-u-retry]")) return renderForm(flow);
+      if (t.closest("[data-u-continue]")) return submitForm(flow);
+      if (t.closest("[data-u-pay]")) return openPayment(flow);
+
+      if ((el = t.closest("[data-u-pick]"))) {
+        var key = el.getAttribute("data-u-pick");
+        if (key === "network") stateFor(flow).manual.network = true;
+        setValue(flow, key, el.getAttribute("data-value"));
+        var s = sectionByKey(flow, key);
+        if (s) { stateFor(flow).touched[s.id] = true; checkSection(flow, s, false); }
+        /* Picking a network clears the "we guessed" hint. */
+        if (key === "network") {
+          var hint = KT.qs('[data-u-hint="phone"]', root);
+          var phoneSec = flow.sections.filter(function (x) { return x.id === "phone"; })[0];
+          if (hint && phoneSec) hint.textContent = phoneSec.hint || "";
+        }
+        /* Restore focus to the same option after the section re-rendered. */
+        var again = KT.qs('[data-u-pick="' + key + '"][data-value="' + el.getAttribute("data-value") + '"]', root);
+        if (again) /** @type {HTMLElement} */ (again).focus({ preventScroll: true });
+        return;
+      }
+      if ((el = t.closest("[data-u-preset]"))) {
+        var pk = el.getAttribute("data-u-preset");
+        setValue(flow, pk, Number(el.getAttribute("data-value")));
+        var as = sectionByKey(flow, pk);
+        stateFor(flow).touched[as.id] = true;
+        checkSection(flow, as, false);
+        var same = KT.qs('[data-u-preset="' + pk + '"][data-value="' + el.getAttribute("data-value") + '"]', root);
+        if (same) /** @type {HTMLElement} */ (same).focus({ preventScroll: true });
+        return;
+      }
+      if ((el = t.closest("[data-u-verify]"))) {
+        var vs = flow.sections.filter(function (x) { return x.id === el.getAttribute("data-u-verify"); })[0];
+        if (vs) runVerify(flow, vs);
+        return;
+      }
+      if ((el = t.closest("[data-u-sheet]"))) {
+        var ps = flow.sections.filter(function (x) { return x.id === el.getAttribute("data-u-sheet"); })[0];
+        if (ps) openPicker(flow, ps);
+        return;
+      }
+      if ((el = t.closest("[data-u-mine]")) && profilePhone) {
+        var mk = el.getAttribute("data-u-mine");
+        var input = /** @type {HTMLInputElement} */ (KT.qs('[data-u-input="' + mk + '"]', root));
+        if (input) input.value = rules.formatPhone(profilePhone);
+        onPhone(flow, mk, profilePhone);
+        stateFor(flow).touched[sectionByKey(flow, mk).id] = true;
+        checkSection(flow, sectionByKey(flow, mk), false);
+      }
+    });
+
+    root.addEventListener("input", function (e) {
+      var input = /** @type {HTMLInputElement} */ (e.target);
+      var key = input.getAttribute && input.getAttribute("data-u-input");
+      var flow = currentFlow();
+      if (!key || !flow) return;
+      var sec = sectionByKey(flow, key);
+
+      if (input.hasAttribute("data-u-money")) {
+        var digits = rules.digits(input.value).slice(0, 7);
+        var n = digits ? Number(digits) : "";
+        /* Keep the thousands separators as they type, caret at the end. */
+        input.value = n === "" ? "" : Number(n).toLocaleString("en-NG");
+        setValue(flow, key, n, { typing: true });
+        KT.qsa('[data-u-preset="' + key + '"]', root).forEach(function (b) {
+          var on = Number(b.getAttribute("data-value")) === n;
+          b.classList.toggle("is-on", on);
+          b.setAttribute("aria-pressed", String(on));
+        });
+        return;
+      }
+      if (sec && sec.type === "phone") return onPhone(flow, key, input.value);
+      setValue(flow, key, input.value, { typing: true });
+    });
+
+    root.addEventListener("focusout", function (e) {
+      var input = /** @type {HTMLInputElement} */ (e.target);
+      var key = input.getAttribute && input.getAttribute("data-u-input");
+      var flow = currentFlow();
+      if (!key || !flow) return;
+      var sec = sectionByKey(flow, key);
+      if (!sec) return;
+      /* Tidy a valid phone number into the grouped form on the way out. */
+      if (sec.type === "phone" && rules.isValidPhone(input.value)) input.value = rules.formatPhone(input.value);
+      if (!input.value && !stateFor(flow).touched[sec.id]) return; // don't nag on a tab-through
+      stateFor(flow).touched[sec.id] = true;
+      checkSection(flow, sec, false);
+    });
+
+    root.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var flow = currentFlow();
+      if (flow) submitForm(flow);
+    });
+  }
+
+  function onPhone(flow, key, value) {
+    setValue(flow, key, value, { typing: true });
+    var sec = sectionByKey(flow, key);
+    if (!sec || !sec.detects) return;
+    var st = stateFor(flow);
+    var net = rules.detectNetwork(value);
+    var hint = KT.qs('[data-u-hint="' + sec.id + '"]', root);
+    var cat = cats[flow.catalogue];
+    if (net && !st.manual.network) {
+      if (st.values.network !== net) setValue(flow, "network", net);
+      var n = ui.find(cat.networks, net);
+      if (hint) hint.innerHTML = KT.icon("sparkle", 13) + " Looks like <strong>" + ui.esc(n ? n.name : net) +
+        "</strong> — change it below if you've ported your number.";
+    } else if (hint && !net) {
+      hint.textContent = sec.hint || "";
+    }
+  }
+
+  /* ======================================================================
+     Boot
+     ====================================================================== */
+
+  KT.pages.utilities = function () {
+    root = KT.qs("[data-u-root]");
+    if (!root || !KT.utilities || !KT.utilities.service) return;
+    svc = KT.utilities.service;
+    ui = KT.utilities.ui;
+    flows = KT.utilities.flows;
+    rules = KT.utilitiesRules;
+
+    bind();
+    window.addEventListener("hashchange", route);
+
+    /* Auth changes what the history and the review CTA show. */
+    function onAuth() {
+      var r = parseHash();
+      if (r.view === "home") paintHistory();
+      else if (r.view === "review") renderReview(flows[r.flow]);
+      loadProfilePhone();
+    }
+    document.addEventListener("kt:auth", onAuth);
+    document.addEventListener("kt:services", onAuth);
+
+    if (KT.cart && KT.cart.subscribe) KT.cart.subscribe(function () { paintBasket(); });
+
+    route();
+    loadHistory();
+    loadProfilePhone();
+
+    /* Warm the catalogues people open most, so the first tap is instant. */
+    ["airtime", "data"].forEach(function (k) {
+      svc.catalogue(k).then(function (c) { cats[k] = c; }).catch(function () {});
+    });
+  };
+})(/** @type {any} */ (window).KT || (/** @type {any} */ (window).KT = {}));
