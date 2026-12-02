@@ -68,13 +68,14 @@
 
   function setupHTML() {
     var steps = [
-      ["Choose the bills provider", "VTpass is built in; open a business account and test in its sandbox."],
-      ["Apply database migration 0088", "Adds the Utilities tables and functions. Separate from orders; changes nothing else."],
-      ["Deploy the utilities Edge Functions", "utilities-catalogue, -verify, -purchase, -callback, -requery, -admin, and the updated paystack-webhook."],
-      ["Set the server secrets", "VTPASS_BASE_URL, VTPASS_API_KEY, VTPASS_PUBLIC_KEY, VTPASS_SECRET_KEY, UTILITIES_REQUERY_SECRET (+ the same value in Vault as utilities_requery_secret)."],
-      ["Set the VTpass callback URL", "…/functions/v1/utilities-callback in the VTpass dashboard."],
-      ["Turn on the backend switch", "KT.config.utilities.backend = true in js/config/app.js, then deploy."],
-      ["Owner switches Utilities live", "Here, in Settings — only after a sandbox test purchase works end to end."]
+      ["Nyra Wallet account", "Business verification (KYB) approved, VAS cashback enabled, and the float funded."],
+      ["Create a NEW API secret", "In Nyra → Settings → Developer. Never send it by chat — it goes straight into Supabase."],
+      ["Connect the database", "Apply migration 0088 (Utilities tables only; orders untouched)."],
+      ["Deploy the server functions", "utilities-catalogue, -verify, -purchase, -requery, -admin, -nyra-webhook and the updated paystack-webhook."],
+      ["Add the server secrets", "NYRA_CLIENT_ID, NYRA_SECRET_KEY, NYRA_WEBHOOK_SECRET, UTILITIES_REQUERY_SECRET."],
+      ["Register the Nyra webhook", "…/functions/v1/utilities-nyra-webhook, with vas.electricity.completed and vas.payment.failed."],
+      ["Small real test of each service", "₦100 airtime, a small data plan, ₦1,000 electricity, the cheapest TV bouquet."],
+      ["Owner switches Utilities live", "Here, in Settings."]
     ];
     return '<div class="panel apanel">' +
       '<div class="utadm-setup">' +
@@ -202,7 +203,7 @@
       '<p class="fin__asof">Last ' + o.days + " days</p>" +
       '<div class="astat__grid">' +
         stat("Delivered", o.delivered) + stat("Sales value", naira(o.sales)) +
-        stat("Service fees", naira(o.fees), "good") + stat("Provider commission", naira(o.commission), "good") +
+        stat("Service fees", naira(o.fees), "good") + stat("Provider cashback", naira(o.commission), "good") +
         stat("Needs attention", o.attention, o.attention ? "warn" : "") + stat("Refunded", o.refunded + " · " + naira(o.refundedAmount)) +
       "</div>" +
       '<h3 class="fin__section">By service</h3><div class="astat__grid">' +

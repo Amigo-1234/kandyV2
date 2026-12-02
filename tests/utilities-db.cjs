@@ -51,6 +51,11 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   const open = (amount = 1000, service = 'airtime', provider = 'mtn', biller = '08031234567') =>
     one(`select public.utility_open($1,$2,$3,$4,$5) as r`, [ALICE, service, provider, biller, amount]).then(x => x.r);
 
+  // ---- Defaults for Nyra ---------------------------------------------------
+  eq((await one('select provider from utility_config')).provider, 'nyra', 'Nyra is the default provider');
+  eq((await one("select enabled from utility_settings where service='internet'")).enabled, false, 'internet off (Nyra has no internet API)');
+  await q("update utility_settings set enabled = true where service = 'internet'");   // re-enabled for the tests below
+
   // ---- Settings ----------------------------------------------------------
   const pub = (await one('select public.utility_public_settings() as s')).s;
   eq(pub.live, false, 'not live by default');
@@ -117,6 +122,20 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   eq(r.changed, false, 'a delivered purchase can never be refunded');
   ok((await q("select * from notifications where related_id=$1 and title like '%successful%'", [a.reference])).length === 1, 'customer notified once');
 
+  // ---- Late token (Nyra vas.electricity.completed after "delivered") ----------
+  const lt = await one(`select public.utility_open($1,'electricity','ikedc','45123345678',2000,null,null,'prepaid','08031234567') as r`, [ALICE]).then(x => x.r);
+  await q('select public.settle_utility_payment($1,$2,$3,$4,$5)', [lt.reference, 2100, 'NGN', 'success', 'webhook']);
+  await q('select public.utility_claim($1,$2)', [lt.reference, 'KTN1']);
+  await q("select public.utility_record($1,'delivered','provider')", [lt.reference]);
+  r = (await one("select public.utility_set_token($1,'1234-5678-9012','33 kWh') as r", [lt.reference])).r;
+  eq(r.changed, true, 'late token filled in');
+  r = (await one("select public.utility_set_token($1,'9999','1 kWh') as r", [lt.reference])).r;
+  eq(r.changed, false, 'token cannot be overwritten');
+  eq((await one('select token from utility_transactions where reference=$1', [lt.reference])).token, '1234-5678-9012', 'original token kept');
+  r = (await one("select public.utility_set_token($1,'1111') as r", [m.reference])).r;
+  eq(r.changed, false, 'token only on a delivered purchase');
+  ok((await q("select * from notifications where related_id=$1 and title='Your electricity token'", [lt.reference])).length === 1, 'customer gets the token');
+
   // ---- Failure → refund: electricity -----------------------------------------
   const e = await one(`select public.utility_open($1,'electricity','bedc','45123345678',5000,null,null,'prepaid','08031234567','JOHN DOE') as r`, [ALICE]).then(x => x.r);
   eq(e.total, 5100, 'electricity total includes ₦100 fee');
@@ -159,10 +178,10 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   await rejects('select public.admin_utility_overview(30)', [], /Not allowed/, 'staff cannot see money overview');
   await as(OWNER, 'admin');
   const ov = (await one('select public.admin_utility_overview(30) as r')).r;
-  eq([ov.delivered, Number(ov.sales), Number(ov.commission)], [1, 1000, 30], 'overview totals');
+  eq([ov.delivered, Number(ov.sales), Number(ov.commission)], [2, 3000, 30], 'overview totals');
 
   // ---- Grants: the browser can't call any write function ---------------------------
-  for (const fn of ['utility_open', 'settle_utility_payment', 'utility_claim', 'utility_record', 'utility_refund_update', 'utility_due', 'utility_expire_stale']) {
+  for (const fn of ['utility_open', 'settle_utility_payment', 'utility_claim', 'utility_record', 'utility_refund_update', 'utility_set_token', 'utility_due', 'utility_expire_stale']) {
     const g = await one(`select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) a,
                                 bool_or(has_function_privilege('anon', p.oid, 'execute')) b,
                                 bool_or(has_function_privilege('service_role', p.oid, 'execute')) s

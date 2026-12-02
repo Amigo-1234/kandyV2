@@ -453,3 +453,7 @@ verify_jwt = false
 # Called by pg_cron; authenticated by the x-utilities-secret header.
 [functions.utilities-requery]
 verify_jwt = false
+
+# Nyra Wallet signed webhook (X-Nyra-Signature HMAC); no Supabase token.
+[functions.utilities-nyra-webhook]
+verify_jwt = false

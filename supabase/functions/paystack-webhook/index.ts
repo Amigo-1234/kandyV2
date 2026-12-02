@@ -14,7 +14,7 @@
    ========================================================================== */
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { hmacSha512Hex, timingSafeEqualHex, json, orderSettlementNaira, walletSettlementNaira, utilitySettlementNaira } from "../_shared/paystack.ts";
-import { createVtpass } from "../_shared/bills.ts";
+import { createProvider } from "../_shared/providers.ts";
 import { deliver } from "../_shared/utilities.ts";
 
 Deno.serve(async (req) => {
@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
     if (settled?.deliver) {
       /* Reply to Paystack now; buy from the provider after. If this is cut
          short, the scheduled utilities-requery picks the paid row up. */
-      const work = deliver(db, createVtpass(), ref).catch((e) => console.error("utility delivery failed", ref, e?.message));
+      const work = deliver(db, createProvider(), ref).catch((e) => console.error("utility delivery failed", ref, e?.message));
       // @ts-ignore EdgeRuntime exists on Supabase.
       if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(work); else await work;
     }

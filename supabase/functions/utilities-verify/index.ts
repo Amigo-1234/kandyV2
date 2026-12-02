@@ -9,10 +9,11 @@
    ========================================================================== */
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { json, CORS } from "../_shared/paystack.ts";
-import { createVtpass, Service } from "../_shared/bills.ts";
+import { Service } from "../_shared/bills.ts";
+import { createProvider } from "../_shared/providers.ts";
 import { cleanAccount } from "../_shared/utilities.ts";
 
-const provider = createVtpass();
+const provider = createProvider();
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });

@@ -13,10 +13,10 @@
    ========================================================================== */
 import { json } from "../_shared/paystack.ts";
 import { timingSafeEqualHex } from "../_shared/paystack.ts";
-import { createVtpass } from "../_shared/bills.ts";
+import { createProvider } from "../_shared/providers.ts";
 import { recheck, serviceClient } from "../_shared/utilities.ts";
 
-const provider = createVtpass();
+const provider = createProvider();
 
 Deno.serve(async (req) => {
   const secret = Deno.env.get("UTILITIES_REQUERY_SECRET") ?? "";

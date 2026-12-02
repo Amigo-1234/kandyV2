@@ -27,7 +27,7 @@ begin;
 create table if not exists public.utility_config (
   id         boolean primary key default true check (id),   -- exactly one row
   live       boolean     not null default false,
-  provider   text        not null default 'vtpass' check (provider in ('vtpass')),
+  provider   text        not null default 'nyra' check (provider in ('nyra','vtpass')),
   updated_by uuid references public.profiles (id) on delete set null,
   updated_at timestamptz not null default now()
 );
@@ -52,6 +52,9 @@ insert into public.utility_settings (service, fee, min_amount, max_amount) value
   ('cable',       100,  500, 200000),
   ('internet',    100,  500, 200000)
 on conflict (service) do nothing;
+/* Nyra's API has no internet (Spectranet/Smile) products: off until a
+   provider that offers them is connected. */
+update public.utility_settings set enabled = false where service = 'internet' and updated_by is null;
 
 /* ---- Transactions -------------------------------------------------------- */
 
@@ -75,7 +78,7 @@ create table if not exists public.utility_transactions (
                         'paid','processing','pending','delivered','failed',
                         'refund_pending','refunded','refund_failed')),
   gateway             text not null default 'paystack',
-  aggregator          text not null default 'vtpass',
+  aggregator          text not null default 'nyra',
   provider_request_id text unique,
   provider_txn_id     text,
   token               text check (token is null or length(token) <= 400),
@@ -378,6 +381,32 @@ begin
 end;
 $$;
 
+/* ---- 4b. Late electricity token --------------------------------------------
+   Some providers (Nyra) confirm a purchase before the token is vended and
+   send the token later by webhook. This may ONLY fill a missing token on a
+   delivered purchase — it can't change status, amount or anything else. */
+create or replace function public.utility_set_token(
+  p_reference text, p_token text, p_units text default null, p_source text default 'provider'
+) returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_row public.utility_transactions;
+begin
+  if coalesce(btrim(p_token), '') = '' then
+    return jsonb_build_object('changed', false);
+  end if;
+  update public.utility_transactions
+     set token = left(btrim(p_token), 400), token_units = coalesce(left(p_units, 60), token_units), updated_at = now()
+   where reference = p_reference and status = 'delivered' and token is null
+  returning * into v_row;
+  if v_row.id is null then return jsonb_build_object('changed', false); end if;
+  perform public.utility_log(v_row.id, p_source, 'token', 'delivered', '{}'::jsonb);
+  if v_row.user_id is not null then
+    perform public.notify_user(v_row.user_id, 'payment', 'Your electricity token',
+      'Token: ' || v_row.token, v_row.reference);
+  end if;
+  return jsonb_build_object('changed', true);
+end;
+$$;
+
 /* ---- 5. Refund bookkeeping ------------------------------------------------ */
 
 create or replace function public.utility_refund_update(
@@ -651,6 +680,7 @@ revoke all on function public.settle_utility_payment(text,integer,text,text,text
 revoke all on function public.utility_claim(text,text)                                     from public, anon, authenticated;
 revoke all on function public.utility_record(text,text,text,text,text,numeric,numeric,text,text,jsonb) from public, anon, authenticated;
 revoke all on function public.utility_refund_update(text,text,text,jsonb)                  from public, anon, authenticated;
+revoke all on function public.utility_set_token(text,text,text,text)                       from public, anon, authenticated;
 revoke all on function public.utility_due(integer)                                         from public, anon, authenticated;
 revoke all on function public.utility_touch(text)                                          from public, anon, authenticated;
 revoke all on function public.utility_expire_stale()                                       from public, anon, authenticated;
@@ -660,6 +690,7 @@ grant execute on function public.settle_utility_payment(text,integer,text,text,t
 grant execute on function public.utility_claim(text,text)                                     to service_role;
 grant execute on function public.utility_record(text,text,text,text,text,numeric,numeric,text,text,jsonb) to service_role;
 grant execute on function public.utility_refund_update(text,text,text,jsonb)                  to service_role;
+grant execute on function public.utility_set_token(text,text,text,text)                       to service_role;
 grant execute on function public.utility_due(integer)                                         to service_role;
 grant execute on function public.utility_touch(text)                                          to service_role;
 grant execute on function public.utility_expire_stale()                                       to service_role;

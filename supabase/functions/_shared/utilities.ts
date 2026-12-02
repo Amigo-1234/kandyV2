@@ -88,9 +88,9 @@ export async function deliver(db: SupabaseClient, provider: BillsProvider, refer
 export async function recheck(db: SupabaseClient, provider: BillsProvider, row: any) {
   if (row.status === "paid") return deliver(db, provider, row.reference);
   if (row.status === "failed") return refund(db, row.reference);
-  if (!row.provider_request_id) return { status: row.status };
+  if (!row.provider_request_id && !row.provider_txn_id) return { status: row.status };
 
-  const r = await provider.requery(row.provider_request_id);
+  const r = await provider.requery(row.provider_request_id, row.provider_txn_id ?? null);
   if (r.state === "pending") {
     await db.rpc("utility_touch", { p_reference: row.reference });
     return { status: "pending" };

@@ -11,10 +11,10 @@
    ========================================================================== */
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { json, CORS } from "../_shared/paystack.ts";
-import { createVtpass } from "../_shared/bills.ts";
+import { createProvider } from "../_shared/providers.ts";
 import { recheck, refund, serviceClient } from "../_shared/utilities.ts";
 
-const provider = createVtpass();
+const provider = createProvider();
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
   const reference = String(b.reference ?? "");
   if (!/^KTU-[0-9A-F]{18}$/.test(reference)) return json({ error: "Invalid reference." }, 400);
   const { data: row } = await db.from("utility_transactions")
-    .select("reference, status, provider_request_id, paid_at").eq("reference", reference).maybeSingle();
+    .select("reference, status, provider_request_id, provider_txn_id, paid_at").eq("reference", reference).maybeSingle();
   if (!row) return json({ error: "Not found." }, 404);
 
   if (b.action === "recheck") {

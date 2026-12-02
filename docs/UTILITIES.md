@@ -51,7 +51,8 @@ must never be logged or stored.
 
 ## Phase 2 — backend (built, not yet switched on)
 
-Provider-neutral, with **VTpass** as the first adapter. Nothing below is
+Provider-neutral. **Nyra Wallet** is the provider in use (`BILLS_PROVIDER`
+defaults to `nyra`); a VTpass adapter is also included. Nothing below is
 active until the steps in "Going live" are done.
 
 ```
@@ -68,7 +69,8 @@ failed after payment ─► Paystack refund ─► refund_pending ─► (refund
 | Piece | File |
 | --- | --- |
 | Database (tables, RPCs, grants, cron) | `supabase/migrations/20261202000088_utilities.sql` |
-| Provider adapter (VTpass) | `supabase/functions/_shared/bills.ts` |
+| Provider adapters | `_shared/nyra.ts` (in use), `_shared/bills.ts` (interface + VTpass), `_shared/providers.ts` (selection) |
+| Nyra signed webhook | `utilities-nyra-webhook` (X-Nyra-Signature HMAC-SHA256) |
 | Delivery / recheck / refund | `supabase/functions/_shared/utilities.ts` |
 | Edge Functions | `utilities-catalogue`, `-verify`, `-purchase`, `-callback`, `-requery`, `-admin`; `paystack-webhook` (utility + refund branches) |
 | Customer data access | `js/services/utilities.js`; live adapter in `js/utilities/service.js` |
@@ -85,29 +87,35 @@ any write function. Fees per service (default ₦0 airtime/data, ₦100
 electricity/TV/internet) and on/off switches are in Admin → Utilities;
 **only the owner can switch Utilities live**.
 
-### Going live — in this order
+### Going live — in this order (Nyra Wallet)
 
-1. **Provider account:** open a VTpass business account; test in the sandbox
-   (https://sandbox.vtpass.com). Confirm the DisCo serviceIDs in
-   `bills.ts` (`GET /services?identifier=electricity-bill`).
-2. **Apply the migration** (adds tables only; orders untouched):
+1. **Nyra account:** KYB approved; ask Nyra to **enable VAS cashback**; fund
+   the business float (every purchase is paid from it). Ask Nyra whether VAS
+   purchases honour `Idempotency-Key` and which field carries the electricity
+   token (see open questions in `_shared/nyra.ts`).
+2. **New credentials:** Nyra → Settings → Developer → create a NEW secret
+   (any secret ever shared in chat must be deleted first). The Client ID is
+   not secret.
+3. **Apply the migration** (adds Utilities tables only):
    `supabase db push` (or run the file in the SQL editor).
-3. **Deploy functions:**
-   `supabase functions deploy utilities-catalogue utilities-verify utilities-purchase utilities-callback utilities-requery utilities-admin paystack-webhook`
-4. **Secrets** (sandbox first):
-   `supabase secrets set VTPASS_BASE_URL=https://sandbox.vtpass.com/api/ VTPASS_API_KEY=… VTPASS_PUBLIC_KEY=PK_… VTPASS_SECRET_KEY=SK_… UTILITIES_REQUERY_SECRET=<random 32+ chars>`
-   and the same requery secret in Vault:
-   `select vault.create_secret('<same value>', 'utilities_requery_secret');`
-5. **VTpass dashboard:** callback URL
-   `https://opnddlqzdetysqozafko.supabase.co/functions/v1/utilities-callback`.
-6. **Paystack:** refund webhooks use the existing webhook URL (no change).
+4. **Deploy functions:**
+   `supabase functions deploy utilities-catalogue utilities-verify utilities-purchase utilities-requery utilities-admin utilities-nyra-webhook paystack-webhook`
+5. **Secrets** — entered directly in Supabase → Edge Functions → Secrets
+   (never through chat): `NYRA_CLIENT_ID`, `NYRA_SECRET_KEY`,
+   `NYRA_WEBHOOK_SECRET` (shown when the webhook is created in step 6),
+   `UTILITIES_REQUERY_SECRET` (random 32+ chars), and the same requery value
+   in Vault: `select vault.create_secret('<same value>', 'utilities_requery_secret');`
+6. **Nyra → Webhooks:** add
+   `https://opnddlqzdetysqozafko.supabase.co/functions/v1/utilities-nyra-webhook`,
+   subscribed to `vas.electricity.completed` and `vas.payment.failed`.
 7. **Front end:** set `utilities.backend = true` in `js/config/app.js`, merge to
-   `main` and deploy.
-8. **Owner:** Admin → Utilities → Settings → check fees → **Go live**. Make a
-   small real purchase of each type; then switch `VTPASS_BASE_URL` to
-   `https://vtpass.com/api/` with the live keys and fund the VTpass wallet.
+   `main`, deploy.
+8. **Test with small real purchases** (Nyra has no sandbox): ₦100 airtime,
+   a small data plan, ₦1,000 electricity, the cheapest TV bouquet. Check each
+   in Admin → Utilities and in the Nyra dashboard.
+9. **Owner:** Admin → Utilities → Settings → check fees → **Go live**.
 
-The preview site never takes real payments (read-only guard), even when live.
+Internet (Spectranet/Smile) is switched off: Nyra's API doesn't offer it.
 
 ### Known follow-ups
 - Airtime to cash is switched off (`OFF` in `js/utilities/flows.js`); it has

@@ -9,9 +9,10 @@
    hammer the provider.
    ========================================================================== */
 import { json, CORS } from "../_shared/paystack.ts";
-import { createVtpass, Service } from "../_shared/bills.ts";
+import { Service } from "../_shared/bills.ts";
+import { createProvider } from "../_shared/providers.ts";
 
-const provider = createVtpass();
+const provider = createProvider();
 const cache = new Map<string, { at: number; data: unknown }>();
 const TTL = 10 * 60 * 1000;
 
