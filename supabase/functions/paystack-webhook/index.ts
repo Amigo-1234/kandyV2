@@ -13,7 +13,9 @@
    verify_jwt = false: Paystack has no Supabase JWT. The HMAC IS the auth.
    ========================================================================== */
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { hmacSha512Hex, timingSafeEqualHex, json, orderSettlementNaira, walletSettlementNaira } from "../_shared/paystack.ts";
+import { hmacSha512Hex, timingSafeEqualHex, json, orderSettlementNaira, walletSettlementNaira, utilitySettlementNaira } from "../_shared/paystack.ts";
+import { createVtpass } from "../_shared/bills.ts";
+import { deliver } from "../_shared/utilities.ts";
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -35,6 +37,53 @@ Deno.serve(async (req) => {
   try { event = JSON.parse(raw); } catch { return json({ error: "Invalid payload" }, 400); }
 
   const data = event?.data ?? {};
+
+  /* ---- Utilities (migration 0088) -----------------------------------------
+     Handled BEFORE the order/wallet paths and returned from, so nothing below
+     changes for orders or wallet top-ups. */
+  const eventName = String(event?.event ?? "");
+  if (eventName.startsWith("refund.")) {
+    const txRef = String(data?.transaction_reference ?? data?.transaction?.reference ?? "").trim();
+    if (!/^KTU-[0-9A-F]{18}$/.test(txRef)) return json({ received: true, ignored: "not a utility refund" }, 200);
+    const state = eventName === "refund.processed" ? "refunded"
+      : eventName === "refund.failed" ? "refund_failed" : "refund_pending";
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: out, error: rErr } = await db.rpc("utility_refund_update", {
+      p_reference: txRef, p_state: state, p_source: "paystack", p_raw: { event: eventName, status: data?.status ?? null },
+    });
+    if (rErr) console.error("utility refund update refused", { txRef, message: rErr.message });
+    return json({ received: true, ...(out ?? {}) }, 200);
+  }
+  if (String(data?.metadata?.purpose ?? "") === "utility_purchase") {
+    const ref = String(data?.reference ?? "").trim();
+    if (!/^KTU-[0-9A-F]{18}$/.test(ref)) return json({ received: true, ignored: "bad utility reference" }, 200);
+    if (data?.status === "success" && eventName !== "charge.success") {
+      return json({ received: true, ignored: "not charge.success" }, 200);
+    }
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const pay = utilitySettlementNaira(event);
+    const { data: settled, error: uErr } = await db.rpc("settle_utility_payment", {
+      p_reference: ref,
+      p_amount: pay.amount,                    // checked against the purchase total inside
+      p_currency: String(data?.currency ?? "NGN"),
+      p_gateway_status: eventName === "charge.success" && data?.status === "success" ? "success" : String(data?.status ?? "failed"),
+      p_source: "webhook",
+      p_raw: event,
+    });
+    if (uErr) {
+      console.error("utility settlement refused", { ref, basis: pay.basis, message: uErr.message });
+      return json({ received: true, settled: false, reason: uErr.message }, 200);
+    }
+    if (settled?.deliver) {
+      /* Reply to Paystack now; buy from the provider after. If this is cut
+         short, the scheduled utilities-requery picks the paid row up. */
+      const work = deliver(db, createVtpass(), ref).catch((e) => console.error("utility delivery failed", ref, e?.message));
+      // @ts-ignore EdgeRuntime exists on Supabase.
+      if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(work); else await work;
+    }
+    return json({ received: true, ...(settled ?? {}) }, 200);
+  }
+
   const orderCode = String(data?.metadata?.order_code ?? "").trim();
   const purpose = String(data?.metadata?.purpose ?? "").trim();
   const reference = String(data?.reference ?? "").trim();

@@ -166,7 +166,7 @@
         { label: "Service", value: "Mobile data" },
         { label: "Network", html: provHTML(net) },
         { label: "Phone number", value: v.phone ? R().formatPhone(v.phone) : "—" },
-        { label: "Plan", html: p ? ui().esc(p.volume + " · " + p.validity) + " " + ui().sampleTag() : "—" }
+        { label: "Plan", html: p ? ui().esc(p.volume + " · " + p.validity) + (p.demo ? " " + ui().sampleTag() : "") : "—" }
       ];
     },
     recipient: function (v, cat) {
@@ -245,7 +245,9 @@
           rule: function (v, cat) { var p = provider(v, cat); return p ? p.account : null; } },
         { id: "package", type: "packages", key: "planId", label: "Package", icon: cfg.icon,
           deps: ["provider"], waitingFor: "Choose a provider to see its packages.",
-          source: function (v, cat) { var p = provider(v, cat); return p ? p.packages : null; } }
+          source: function (v, cat) { var p = provider(v, cat); return p ? p.packages : null; } },
+        { id: "contact", type: "phone", key: "phone", label: "Phone number",
+          hint: "Where we'll send your receipt." }
       ],
       amount: function (v, cat) { var p = pkg(v, cat); return p ? p.price : 0; },
       summary: function (v, cat) {
@@ -255,7 +257,8 @@
           { label: "Provider", html: provHTML(pr) },
           { label: pr ? pr.account.label : cfg.accountLabel,
             value: v.account ? R().groupDigits(R().cleanAccount(v.account, pr ? pr.account.numeric : true)) : "—" },
-          { label: "Package", html: p ? ui().esc(p.name + " · " + p.period) + " " + ui().sampleTag() : "—" }
+          { label: "Package", html: p ? ui().esc(p.name + (p.period ? " · " + p.period : "")) + (p.demo ? " " + ui().sampleTag() : "") : "—" },
+          { label: "Receipt to", value: v.phone ? R().formatPhone(v.phone) : "—" }
         ];
       },
       recipient: function (v, cat) {
@@ -266,7 +269,7 @@
         var pr = provider(v, cat), p = pkg(v, cat);
         return { service: cfg.id, provider: v.provider,
           account: R().cleanAccount(v.account, pr ? pr.account.numeric : true),
-          amount: p ? p.price : 0, planId: v.planId };
+          amount: p ? p.price : 0, planId: v.planId, phone: R().localPhone(v.phone) };
       }
     };
   }

@@ -1,0 +1,40 @@
+/* ==========================================================================
+   utilities-catalogue — live plans/packages for one provider
+   --------------------------------------------------------------------------
+   POST { service: "data"|"cable"|"internet", provider: "mtn"|"dstv"|… }
+   → { variations: [{ code, name, price, category, volume, validity }] }
+
+   Read-only and public (anyone browsing Utilities may see prices). Results
+   are cached per function instance for 10 minutes so a busy page doesn't
+   hammer the provider.
+   ========================================================================== */
+import { json, CORS } from "../_shared/paystack.ts";
+import { createVtpass, Service } from "../_shared/bills.ts";
+
+const provider = createVtpass();
+const cache = new Map<string, { at: number; data: unknown }>();
+const TTL = 10 * 60 * 1000;
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (!provider.configured()) return json({ error: "Utilities are not configured." }, 503);
+
+  let body: { service?: string; provider?: string };
+  try { body = await req.json(); } catch { return json({ error: "Invalid request." }, 400); }
+  const service = String(body.service ?? "") as Service;
+  const prov = String(body.provider ?? "");
+  if (!["data", "cable", "internet"].includes(service) || !provider.supports(service, prov)) {
+    return json({ error: "Unknown service or provider." }, 400);
+  }
+
+  const key = service + ":" + prov;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < TTL) return json(hit.data);
+
+  const variations = await provider.variations(service, prov);
+  if (!variations.length) return json({ error: "Plans are unavailable right now." }, 502);
+  const data = { service, provider: prov, variations };
+  cache.set(key, { at: Date.now(), data });
+  return json(data);
+});

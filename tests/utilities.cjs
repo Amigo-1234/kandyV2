@@ -114,8 +114,40 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
   for (const k of ['pending', 'processing', 'successful', 'failed', 'reversed', 'unavailable']) {
     ok(svc.STATUSES[k] && svc.STATUSES[k].label, 'status ' + k);
   }
-  const live = KT.utilities.createService(KT.utilities.adapters.live);
-  await assert.rejects(live.purchase({ service: 'airtime', account: '1', amount: 1 })); n++;
+  // The page starts in demo mode; live is created only from server settings.
+  eq(typeof KT.utilities.adapters.createLive, 'function', 'live adapter factory exists');
+  eq(KT.utilities.service.isDemo, true, 'starts in demo mode');
+
+  // ---- live adapter against a fake backend ---------------------------------
+  const calls = [];
+  KT.services = { utilities: {
+    variations: async (service, provider) => { calls.push(['var', service, provider]);
+      return provider === 'mtn' ? [{ code: 'mtn-1gb', name: 'MTN 1GB 7 Days', price: 500, category: 'weekly', volume: '1GB', validity: '7 Days' }] : []; },
+    verify: async () => ({ status: 'verified', customer: { name: 'JOHN DOE' } }),
+    purchase: async (body) => { calls.push(['purchase', body]); return { reference: 'KTU-ABCDEF0123456789AB', checkoutUrl: 'https://checkout.paystack.com/x', total: body.amount + 100 }; },
+    history: async () => [{ id: 'KTU-ABCDEF0123456789AB', service: 'electricity', provider: 'bedc', account: '45123345678', total: 5100, status: 'successful', createdAt: '2026-12-02T10:00:00Z', token: '1234' }],
+    transaction: async () => null
+  } };
+  sandbox.location = { origin: 'https://kandystreats.com.ng', pathname: '/pages/utilities.html' };
+  const settings = { live: true, services: { airtime: { enabled: true, fee: 0, min: 50, max: 50000 },
+    electricity: { enabled: true, fee: 100, min: 1000, max: 500000 }, data: { enabled: false, fee: 0, min: 50, max: 100000 } } };
+  const live = KT.utilities.createService(KT.utilities.adapters.createLive(settings));
+  eq(live.isDemo, false, 'live adapter is not demo');
+  eq(live.fee('electricity'), 100, 'fee from server');
+  eq(live.isEnabled('data'), false, 'server can switch a service off');
+  eq((await live.quote({ service: 'electricity', amount: 5000 })).total, 5100, 'total includes fee');
+  const dcat = await live.catalogue('data');
+  eq(dcat.source, 'live', 'live catalogue (no Sample tags)');
+  eq(dcat.plans.mtn[0].price, 500, 'plan price from the provider');
+  eq(dcat.plans.glo.length, 0, 'empty network ok');
+  eq((await live.catalogue('electricity')).limits.min, 1000, 'limits from server');
+  const pr = await live.purchase({ service: 'data', provider: 'mtn', account: '08031234567', amount: 500, planId: 'mtn-1gb' });
+  eq(pr.redirect, 'https://checkout.paystack.com/x', 'purchase returns Paystack redirect');
+  const sent = calls.find(c => c[0] === 'purchase')[1];
+  eq(sent.variationCode, 'mtn-1gb', 'sends the plan CODE');
+  ok(sent.callbackUrl.startsWith('https://kandystreats.com.ng/pages/utilities.html?paid=1'), 'returns to our receipt');
+  eq((await live.verifyCustomer({ service: 'electricity' })).customer.name, 'JOHN DOE', 'verify maps');
+  eq((await live.history())[0].token, '1234', 'history maps');
 
   console.log('utilities: ' + n + ' checks passed');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -35,7 +35,11 @@ export const READ_ONLY_RPCS = new Set([
   "admin_trash_list", "admin_wallet_directory", "day_report_index", "menu_stock_out",
   "my_account_status", "my_partner_summary", "my_push_subscriptions", "my_rewards",
   "my_signup_partner_code", "my_staff_flag_status", "partner_code_lookup",
-  "staff_announcements_list", "staff_day_report", "staff_flag_summary", "staff_flags_list"
+  "staff_announcements_list", "staff_day_report", "staff_flag_summary", "staff_flags_list",
+  /* Utilities (migration 0088) — all STABLE reads. */
+  "utility_public_settings", "my_utility_transactions", "my_utility_transaction",
+  "admin_utility_transactions", "admin_utility_transaction", "admin_utility_overview",
+  "admin_utility_settings"
 ]);
 
 const WRITE_METHODS = new Set(["insert", "update", "upsert", "delete"]);

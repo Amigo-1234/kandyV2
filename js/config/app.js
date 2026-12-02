@@ -131,6 +131,17 @@
       maxItems: 60,
       maxQty: 50,          /* create_checkout_order refuses anything above 50 */
       minAddressLength: 8
+    },
+
+    /* ---- Utilities (airtime, data, bills) ------------------------------
+       backend: set to true ONLY after migration 0088 is applied to the
+       database and the utilities Edge Functions are deployed. While false the
+       Utilities page never contacts the backend and stays in demo mode.
+       Even when true, real purchases also require the owner to switch
+       Utilities LIVE in Admin → Utilities, and are never possible on the
+       preview site (read-only guard). */
+    utilities: {
+      backend: false
     }
   };
 })(window.KT || (window.KT = {}));

@@ -1,0 +1,55 @@
+/* ==========================================================================
+   Kandy's Treats — Admin utilities data access
+   --------------------------------------------------------------------------
+   Reads: SECURITY DEFINER RPCs from migration 0088 that re-check the role
+   in the database (staff+ for the list, managers for money and settings).
+   Actions: the utilities-admin Edge Function, which re-checks the caller is
+   a manager before using its own powers. No JavaScript here can mark a
+   purchase delivered, change an amount, or refund a delivered purchase.
+   ========================================================================== */
+
+import { supabase } from "./supabase.js";
+
+export const STATUS_FILTERS = [
+  { value: "all",       label: "All" },
+  { value: "attention", label: "Needs attention" },
+  { value: "delivered", label: "Delivered" },
+  { value: "pending",   label: "Pending" },
+  { value: "failed",    label: "Failed" },
+  { value: "refunded",  label: "Refunded" }
+];
+
+/* Each call names its RPC literally, so tests/preview-guard.cjs can see
+   exactly which database functions the admin uses. */
+const unwrap = ({ data, error }) => { if (error) throw error; return data; };
+
+async function act(body) {
+  const { data, error } = await supabase.functions.invoke("utilities-admin", { body });
+  if (error) {
+    let detail = null;
+    try { detail = await error.context?.json?.(); } catch (_) { /* not JSON */ }
+    throw new Error((detail && detail.error) || error.message || "Action failed");
+  }
+  return data;
+}
+
+export const adminUtilitiesService = {
+  STATUS_FILTERS,
+
+  async list({ status = "all", service = "all", search = "", limit = 50, offset = 0 } = {}) {
+    return unwrap(await supabase.rpc("admin_utility_transactions", {
+      p_status: status, p_service: service, p_search: search || null, p_limit: limit, p_offset: offset
+    }));
+  },
+  async detail(reference) { return unwrap(await supabase.rpc("admin_utility_transaction", { p_reference: reference })); },
+  async overview(days = 30) { return unwrap(await supabase.rpc("admin_utility_overview", { p_days: days })); },
+  async settings() { return unwrap(await supabase.rpc("admin_utility_settings")); },
+  async save(service, enabled, fee) {
+    return unwrap(await supabase.rpc("admin_utility_save", { p_service: service, p_enabled: enabled, p_fee: fee }));
+  },
+  async setLive(live) { return unwrap(await supabase.rpc("admin_utility_set_live", { p_live: live })); },
+
+  recheck(reference) { return act({ action: "recheck", reference }); },
+  refund(reference) { return act({ action: "refund", reference }); },
+  balance() { return act({ action: "balance" }); }
+};

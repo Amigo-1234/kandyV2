@@ -7,7 +7,7 @@
 
      UI  ──►  service (this file)  ──►  adapter
                                          ├─ demoAdapter   (Phase 1, active)
-                                         └─ liveAdapter   (Phase 2, stub)
+                                         └─ live adapter (Phase 2, Supabase + Paystack + VTpass)
 
    PHASE 1 GUARANTEES — enforced here, not in the UI:
      • purchase() ALWAYS rejects with PAYMENTS_UNAVAILABLE. No money moves,
@@ -19,8 +19,8 @@
        returns []. It must never be seeded with sample transactions.
 
    PHASE 2 — swapping in the live adapter
-     Implement liveAdapter (bottom of this file) against Supabase Edge
-     Functions, then set KT.utilities.service = createService(liveAdapter).
+     createLiveAdapter() (below) talks to the Supabase backend; the page
+     switches to it automatically when the backend is on and live.
      The method names, argument shapes and return shapes below are the
      contract; the UI needs no change if they are kept.
    ========================================================================== */
@@ -89,6 +89,10 @@
       title: "Payment failed", body: "Nothing was charged. You can try again." },
     reversed: { label: "Reversed", tone: "neutral", icon: "history",
       title: "Payment reversed", body: "The amount has been returned to you." },
+    refund_pending: { label: "Refund in progress", tone: "pending", icon: "history",
+      title: "Refund in progress", body: "We couldn't complete this purchase, so your money is on its way back to you." },
+    cancelled: { label: "Cancelled", tone: "neutral", icon: "close",
+      title: "Payment not completed", body: "This payment wasn't completed. You have not been charged." },
     unavailable: { label: "Not available yet", tone: "info", icon: "info",
       title: "Payments aren't live yet",
       body: "Utility payments are launching soon. You have not been charged and nothing was sent to the provider." }
@@ -144,26 +148,98 @@
   };
 
   /* ======================================================================
-     Live adapter — Phase 2 STUB. Not wired in. Kept here so the contract is
-     written down next to the code that consumes it.
-
-       catalogue(kind)      → GET  edge fn  utilities-catalogue?kind=
-       verifyCustomer(req)  → POST edge fn  utilities-verify
-       purchase(req)        → POST edge fn  utilities-purchase
-                              (creates a pending row server-side, starts
-                              Paystack, returns { reference, authorizationUrl })
-       history()            → SELECT from the customer's own rows (RLS)
+     Live adapter — Phase 2
+     ----------------------------------------------------------------------
+     Talks to the Supabase backend (migration 0088 + utilities-* Edge
+     Functions) through KT.services.utilities. Provider names, logos and
+     account rules still come from the local catalogue; PLANS, PACKAGES,
+     LIMITS and FEES come from the server. Nothing here prices a purchase:
+     utilities-purchase does that on the server.
      ====================================================================== */
-  var liveAdapter = {
-    mode: "live",
-    catalogue: notConfigured,
-    verifyCustomer: notConfigured,
-    purchase: notConfigured,
-    history: notConfigured
-  };
-  function notConfigured() {
-    return Promise.reject(UtilityError(CODES.PAYMENTS_UNAVAILABLE,
-      "The live utilities service is not configured."));
+  function createLiveAdapter(settings) {
+    var api = function () { return KT.services && KT.services.utilities; };
+    var local = KT.utilitiesDemo;
+    var svcSet = (settings && settings.services) || {};
+
+    function limitsFor(kind, fallback) {
+      var s = svcSet[kind];
+      return s ? { min: s.min, max: s.max } : fallback;
+    }
+    function wrapErr(e) {
+      var err = UtilityError(e && e.code ? e.code : CODES.NETWORK, (e && e.message) || "Something went wrong.");
+      return Promise.reject(err);
+    }
+    function variations(service, provider) {
+      return api().variations(service, provider).catch(function () { return []; });
+    }
+
+    return {
+      mode: "live",
+      settings: settings,
+
+      catalogue: function (kind) {
+        if (!local || !local[kind]) return Promise.reject(UtilityError(CODES.INVALID_REQUEST, "Unknown service."));
+        var out = clone(local[kind]);
+        out.source = "live";
+        if (kind === "airtime" || kind === "data") out.networks = clone(local.networks);
+        if (out.limits) out.limits = limitsFor(kind, out.limits);
+
+        if (kind === "data") {
+          return Promise.all(out.networks.map(function (n) {
+            return variations("data", n.id).then(function (list) {
+              return list.map(function (v) {
+                return { id: v.code, network: n.id, category: v.category || "monthly",
+                  volume: v.volume || v.name, validity: v.validity || v.name, price: v.price, name: v.name };
+              });
+            });
+          })).then(function (lists) {
+            out.plans = {};
+            out.networks.forEach(function (n, i) { out.plans[n.id] = lists[i]; });
+            return out;
+          });
+        }
+        if (kind === "cable" || kind === "internet") {
+          return Promise.all(out.providers.map(function (p) {
+            return variations(kind, p.id).then(function (list) {
+              p.packages = list.map(function (v) {
+                return { id: v.code, name: v.name, price: v.price, period: v.validity || "", detail: "" };
+              });
+            });
+          })).then(function () { return out; });
+        }
+        return Promise.resolve(out);
+      },
+
+      verifyCustomer: function (req) {
+        return api().verify({ service: req.service, provider: req.provider, account: req.account, meterType: req.meterType })
+          .then(function (r) {
+            return { status: r.status === "verified" ? "verified" : r.status === "not_found" ? "not_found" : "error",
+              demo: false, customer: r.customer, message: r.message || "" };
+          }, wrapErr);
+      },
+
+      purchase: function (req) {
+        var back = window.location.origin + window.location.pathname + "?paid=1";
+        return api().purchase({
+          service: req.service, provider: req.provider, account: req.account, amount: req.amount,
+          variationCode: req.planId || null, meterType: req.meterType || null,
+          phone: req.phone || null, customerName: req.customerName || null, callbackUrl: back
+        }).then(function (r) {
+          return { status: "redirect", redirect: r.checkoutUrl, reference: r.reference, total: r.total };
+        }, wrapErr);
+      },
+
+      history: function () {
+        return api().history().then(function (rows) {
+          return rows.map(function (t) {
+            return { id: t.id, service: t.service, provider: t.provider, account: t.account, product: t.product,
+              amount: t.total, status: t.status, createdAt: t.createdAt, token: t.token };
+          });
+        });
+      },
+
+      transaction: function (ref) { return api().transaction(ref); }
+    };
   }
 
   /* ======================================================================
@@ -199,14 +275,32 @@
         return adapter.verifyCustomer(req);
       },
 
-      /** Server-authoritative total. Phase 1: the amount itself, fee unknown. */
+      /** Service fee in naira from the server's settings, or null in demo. */
+      fee: function (service) {
+        var s = adapter.settings && adapter.settings.services && adapter.settings.services[service];
+        return s ? Number(s.fee) || 0 : null;
+      },
+
+      /** False only when the server says the service is switched off. */
+      isEnabled: function (service) {
+        var s = adapter.settings && adapter.settings.services && adapter.settings.services[service];
+        return s ? !!s.enabled : true;
+      },
+
+      /** Estimated total shown before paying; the server re-prices anyway. */
       quote: function (req) {
+        var fee = this.fee(req.service);
         return Promise.resolve({
           amount: req.amount,
-          fee: null,
-          total: req.amount,
+          fee: fee,
+          total: req.amount + (fee || 0),
           currency: "NGN"
         });
+      },
+
+      /** One of the customer's own purchases (live only). */
+      transaction: function (ref) {
+        return adapter.transaction ? adapter.transaction(ref) : Promise.resolve(null);
       },
 
       /** @returns {Promise<never>} in Phase 1 — always PAYMENTS_UNAVAILABLE */
@@ -227,6 +321,25 @@
   KT.utilities = KT.utilities || {};
   KT.utilities.UtilityError = UtilityError;
   KT.utilities.createService = createService;
-  KT.utilities.adapters = { demo: demoAdapter, live: liveAdapter };
+  KT.utilities.adapters = { demo: demoAdapter, createLive: createLiveAdapter };
   KT.utilities.service = createService(demoAdapter);
+
+  /*
+     Switching to live — all three must hold:
+       1. KT.config.utilities.backend is true (migration 0088 deployed),
+       2. this is NOT the preview site (it must never take real payments),
+       3. the server says utilities are live (owner switched them on).
+     Otherwise the page keeps the demo adapter it started with.
+  */
+  if (typeof document !== "undefined") document.addEventListener("kt:services", /** @param {CustomEvent} e */ function (e) {
+    var cfg = KT.config && KT.config.utilities;
+    if (!e.detail || !e.detail.ok || !cfg || !cfg.backend) return;
+    if (KT.env && KT.env.preview) return;
+    if (!KT.services || !KT.services.utilities) return;
+    KT.services.utilities.publicSettings().then(function (settings) {
+      if (!settings || !settings.live) return;
+      KT.utilities.service = createService(createLiveAdapter(settings));
+      document.dispatchEvent(new CustomEvent("kt:utilities-mode", { detail: { mode: "live" } }));
+    }).catch(function () { /* stay in demo */ });
+  });
 })(/** @type {any} */ (window).KT || (/** @type {any} */ (window).KT = {}));

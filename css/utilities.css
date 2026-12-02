@@ -1858,6 +1858,52 @@
   max-width: none;
 }
 
+/* ---- Receipt (live) -------------------------------------------------------- */
+.utoken {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 16px;
+  border-radius: var(--r-md);
+  border: 1.5px dashed var(--kt-pink-200);
+  background: var(--kt-pink-50);
+}
+.utoken small {
+  color: var(--ink-3);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.utoken strong {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.utoken span {
+  color: var(--ink-2);
+  font-size: 0.84rem;
+}
+.utoken .btn {
+  margin-top: 6px;
+}
+.uhist__row.is-link {
+  position: relative;
+}
+.uhist__row.is-link:hover {
+  background: var(--surface-3);
+}
+.uhist__link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
 /* ==========================================================================
    Responsive
    ========================================================================== */

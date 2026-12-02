@@ -446,9 +446,11 @@
     var st = KT.utilities.service.STATUSES[tx.status] || KT.utilities.service.STATUSES.pending;
     var f = flowsById[tx.service] || { icon: "receipt", short: tx.service };
     var when = new Date(tx.createdAt);
-    return '<li class="uhist__row">' +
+    var link = /^KTU-[0-9A-F]{18}$/.test(String(tx.id || ""));
+    return '<li class="uhist__row' + (link ? " is-link" : "") + '">' +
+      (link ? '<a class="uhist__link" href="#receipt/' + esc(tx.id) + '" aria-label="View receipt"></a>' : "") +
       '<span class="uhist__icon">' + KT.icon(f.icon, 19) + "</span>" +
-      '<span class="uhist__text"><strong>' + esc(f.short) + " · " + esc(tx.provider) + "</strong>" +
+      '<span class="uhist__text"><strong>' + esc(f.short) + " · " + esc(String(tx.provider).toUpperCase()) + "</strong>" +
         "<small>" + esc(R().groupDigits(tx.account)) + " · " +
         esc(isNaN(when.getTime()) ? "" : when.toLocaleString("en-NG", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })) +
         "</small></span>" +

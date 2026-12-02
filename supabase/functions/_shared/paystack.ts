@@ -151,3 +151,34 @@ export function walletSettlementNaira(event: any): { amount: number; basis: "cha
 
   return { amount: requested / 100, basis: "requested" };
 }
+
+/**
+ * The amount, in naira, to settle a UTILITY purchase against.
+ *
+ * Same rule as the wallet: the gross `data.amount` by default, Paystack's
+ * signed `requested_amount` only when the extra is provably Paystack's own
+ * fee on a payment that carries utility metadata and a KTU-<18 hex>
+ * reference. settle_utility_payment keeps the final say: it accepts only an
+ * amount equal to the purchase total recorded by utility_open().
+ */
+export function utilitySettlementNaira(event: any): { amount: number; basis: "charged" | "requested" } {
+  const d = event?.data ?? {};
+  const gross = { amount: toNaira(d?.amount ?? 0), basis: "charged" as const };
+
+  const charged = Number(d?.amount);
+  const requested = Number(d?.requested_amount);
+  const fees = Number(d?.fees);
+  if (d?.requested_amount == null || d?.fees == null) return gross;
+  if (!Number.isSafeInteger(charged) || !Number.isSafeInteger(requested) || !Number.isSafeInteger(fees)) return gross;
+  if (requested <= 0 || requested % 100 !== 0 || fees < 0) return gross;
+  if (charged <= requested) return gross;
+  if (charged - requested > fees) return gross;
+
+  if (event?.event !== "charge.success" || d?.status !== "success") return gross;
+  if (String(d?.currency ?? "").toUpperCase() !== "NGN") return gross;
+  if (String(d?.metadata?.purpose ?? "") !== "utility_purchase") return gross;
+  if (!/^KTU-[0-9A-F]{18}$/.test(String(d?.reference ?? ""))) return gross;
+  if (!String(d?.metadata?.user_id ?? "")) return gross;
+
+  return { amount: requested / 100, basis: "requested" };
+}

@@ -432,3 +432,24 @@ verify_jwt = true
 # own JWT. The service_role key is used only to create/roll back the auth user.
 [functions.admin-create-staff]
 verify_jwt = true
+
+# ---- Utilities (migration 0088) -------------------------------------------
+[functions.utilities-catalogue]
+verify_jwt = true
+
+[functions.utilities-verify]
+verify_jwt = true
+
+[functions.utilities-purchase]
+verify_jwt = true
+
+[functions.utilities-admin]
+verify_jwt = true
+
+# VTpass has no Supabase token; its payload only ever triggers a requery.
+[functions.utilities-callback]
+verify_jwt = false
+
+# Called by pg_cron; authenticated by the x-utilities-secret header.
+[functions.utilities-requery]
+verify_jwt = false

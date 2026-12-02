@@ -49,37 +49,69 @@ must never be logged or stored.
 - `verifyCustomer()` answers `{ status: "unavailable" }`; no names are shown.
 - `history()` returns `[]`. It must never be seeded with sample rows.
 
-## Phase 2 — recommended integration
+## Phase 2 — backend (built, not yet switched on)
+
+Provider-neutral, with **VTpass** as the first adapter. Nothing below is
+active until the steps in "Going live" are done.
 
 ```
-Browser ──► KT.utilities.service ──► liveAdapter
-                                       │  supabase.functions.invoke(...)
-                                       ▼
-                     Edge Functions (secrets live here only)
-          utilities-catalogue · utilities-verify · utilities-purchase
-          utilities-webhook (provider) · paystack-webhook (existing)
-                                       │
-                                       ▼
-                 utility_transactions table (RLS: owner read-only)
+Browser ─► utilities-purchase ─► utility_open()            awaiting_payment   (server prices it)
+        ─► Paystack checkout
+Paystack ─► paystack-webhook  ─► settle_utility_payment()  paid               (signed; exact total)
+                              ─► utility_claim()           processing         (exactly once)
+                              ─► VTpass /pay ─► utility_record() delivered | pending | failed
+pg_cron  ─► utilities-requery  ─► requery pending, deliver stuck paid, refund failed (every 5 min)
+VTpass   ─► utilities-callback ─► requery (callbacks are unsigned, never trusted directly)
+failed after payment ─► Paystack refund ─► refund_pending ─► (refund.processed) refunded
 ```
 
-1. **Provider aggregator** (VTpass, Baxi, Flutterwave Bills or similar) called
-   only from Edge Functions. Keys never reach the browser.
-2. **`utilities-catalogue`** returns the same shape as `js/data/utilities-demo.js`
-   (cache it server-side for a few minutes). Drop the demo script tag.
-3. **`utilities-verify`** calls the provider's meter/smartcard lookup and returns
-   `{ status: "verified", customer: { name, address } }` — the UI already renders it.
-   Require a successful verify before review for electricity and cable.
-4. **`utilities-purchase`**: re-price from the catalogue server-side (never trust
-   the client amount), insert a `pending` row keyed by `clientRef` (idempotency),
-   start Paystack using the existing hosted-checkout pattern, return the URL.
-5. **Fulfil only from the Paystack webhook**: on `charge.success`, call the
-   provider, move the row to `successful`/`failed`, store the electricity token,
-   and refund or flag on provider failure (`reversed`). Re-query the provider for
-   stuck `processing` rows on a schedule.
-6. Implement `liveAdapter` in `js/utilities/service.js`, then
-   `KT.utilities.service = createService(liveAdapter)`. Status screens and history
-   rows already use the `STATUSES` vocabulary (`pending`, `processing`,
-   `successful`, `failed`, `reversed`).
-7. Needs a new migration (table, RLS, notifications hook) — deliberately not
-   added in Phase 1.
+| Piece | File |
+| --- | --- |
+| Database (tables, RPCs, grants, cron) | `supabase/migrations/20261202000088_utilities.sql` |
+| Provider adapter (VTpass) | `supabase/functions/_shared/bills.ts` |
+| Delivery / recheck / refund | `supabase/functions/_shared/utilities.ts` |
+| Edge Functions | `utilities-catalogue`, `-verify`, `-purchase`, `-callback`, `-requery`, `-admin`; `paystack-webhook` (utility + refund branches) |
+| Customer data access | `js/services/utilities.js`; live adapter in `js/utilities/service.js` |
+| Admin → Utilities | `js/admin/utilities.js`, `js/services/admin-utilities.js`, `css/admin-utilities.css` |
+| Tests | `tests/utilities-db.cjs` (PGlite), `supabase/functions/_shared/bills_test.ts` (Deno), `tests/utilities.cjs` |
+
+**Money rules (enforced in the database):** the browser never sends a price
+(plans are priced from the provider's catalogue on the server; airtime and
+electricity amounts are bounded per service); a purchase is delivered only
+after Paystack's signed webhook confirms the exact total; `utility_claim`
+makes double delivery impossible; a delivered purchase can never be
+refunded; customers read only their own purchases; the browser cannot call
+any write function. Fees per service (default ₦0 airtime/data, ₦100
+electricity/TV/internet) and on/off switches are in Admin → Utilities;
+**only the owner can switch Utilities live**.
+
+### Going live — in this order
+
+1. **Provider account:** open a VTpass business account; test in the sandbox
+   (https://sandbox.vtpass.com). Confirm the DisCo serviceIDs in
+   `bills.ts` (`GET /services?identifier=electricity-bill`).
+2. **Apply the migration** (adds tables only; orders untouched):
+   `supabase db push` (or run the file in the SQL editor).
+3. **Deploy functions:**
+   `supabase functions deploy utilities-catalogue utilities-verify utilities-purchase utilities-callback utilities-requery utilities-admin paystack-webhook`
+4. **Secrets** (sandbox first):
+   `supabase secrets set VTPASS_BASE_URL=https://sandbox.vtpass.com/api/ VTPASS_API_KEY=… VTPASS_PUBLIC_KEY=PK_… VTPASS_SECRET_KEY=SK_… UTILITIES_REQUERY_SECRET=<random 32+ chars>`
+   and the same requery secret in Vault:
+   `select vault.create_secret('<same value>', 'utilities_requery_secret');`
+5. **VTpass dashboard:** callback URL
+   `https://opnddlqzdetysqozafko.supabase.co/functions/v1/utilities-callback`.
+6. **Paystack:** refund webhooks use the existing webhook URL (no change).
+7. **Front end:** set `utilities.backend = true` in `js/config/app.js`, merge to
+   `main` and deploy.
+8. **Owner:** Admin → Utilities → Settings → check fees → **Go live**. Make a
+   small real purchase of each type; then switch `VTPASS_BASE_URL` to
+   `https://vtpass.com/api/` with the live keys and fund the VTpass wallet.
+
+The preview site never takes real payments (read-only guard), even when live.
+
+### Known follow-ups
+- Airtime to cash is switched off (`OFF` in `js/utilities/flows.js`); it has
+  no backend yet (needs a provider that accepts airtime transfers + bank payouts).
+- Cable TV purchases use VTpass "change bouquet" mode; plain renewals
+  (renewal amount from verification) can be added later.
+- `email-send` has 3 pre-existing type errors with the newer supabase-js typings.

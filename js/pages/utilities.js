@@ -49,6 +49,7 @@
     /* Supabase OAuth returns land on #access_token=… — not ours. */
     if (!h || h.indexOf("=") !== -1) return { view: "home" };
     var parts = h.split("/");
+    if (parts[0] === "receipt" && /^KTU-[0-9A-F]{18}$/.test(parts[1] || "")) return { view: "receipt", ref: parts[1] };
     if (!flows[parts[0]]) return { view: "home" };
     return { view: parts[1] === "review" ? "review" : parts[1] === "done" ? "done" : "form", flow: parts[0] };
   }
@@ -63,6 +64,7 @@
     var r = parseHash();
     document.documentElement.classList.toggle("u-in-flow", r.view !== "home");
     if (r.view === "home") return renderHome();
+    if (r.view === "receipt") return renderReceipt(r.ref);
 
     var flow = flows[r.flow];
     var st = states[flow.id];
@@ -542,11 +544,12 @@
     var vstate = verifySec && st.verify[verifySec.id];
     var payable = signedIn();
     var sell = flow.kind === "sell";
-    var total = (flow.total || flow.amount)(st.values, cat);
+    var fee = sell ? null : svc.fee(flow.id);
+    var total = sell ? flow.total(st.values, cat) : amount + (fee || 0);
 
     var cta = payable
       ? '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-pay>' + KT.icon(sell ? "swap" : "lock", 18) +
-          (sell ? "Convert " + KT.naira(amount) + " airtime" : "Pay " + KT.naira(amount)) + "</button>"
+          (sell ? "Convert " + KT.naira(amount) + " airtime" : "Pay " + KT.naira(total)) + "</button>"
       : resolving()
         ? '<button type="button" class="btn btn--primary btn--block btn--lg" disabled>' + KT.spinner(16) + "Checking your account…</button>"
         : '<a class="btn btn--primary btn--block btn--lg" href="' + KT.url("pages/login.html?next=utilities") + '">' +
@@ -566,15 +569,17 @@
               "<span>" + ui.esc(flow.recipient(st.values, cat)) + "</span>" +
             "</div>" +
             ui.rows(flow.summary(st.values, cat).concat(flow.reviewRows ? flow.reviewRows(st.values, cat) : [
-              { label: "Service fee", value: "Shown before you pay" },
-              { label: "Total", value: KT.naira(amount), strong: true }
+              { label: "Service fee", value: fee == null ? "Shown before you pay" : fee ? KT.naira(fee) : "Free" },
+              { label: "Total", value: KT.naira(total), strong: true }
             ])) +
             (verifySec
               ? '<div class="ureview__verify">' +
                   (vstate && vstate.status !== "loading"
                     ? ui.sections.account.verifyCard(ctxFor(flow, verifySec))
                     : '<div class="uvcard uvcard--preview"><span class="uvcard__icon">' + KT.icon("shield", 18) + "</span>" +
-                      '<div class="uvcard__body"><strong>Not verified</strong><span>At launch, we will confirm the account holder\'s name with the provider before any payment.</span></div></div>') +
+                      '<div class="uvcard__body"><strong>Not verified</strong><span>' + (svc.isDemo
+                        ? "At launch, we will confirm the account holder\'s name with the provider before any payment."
+                        : "Tap Verify on the previous screen to confirm the account holder\'s name before paying.") + "</span></div></div>") +
                 "</div>"
               : "") +
             '<p class="ureview__check">' + KT.icon("alert", 16) +
@@ -615,6 +620,8 @@
     var st = stateFor(flow), cat = cats[flow.catalogue];
     var amount = flow.amount(st.values, cat);
     var sell = flow.kind === "sell";
+    var fee = sell ? null : svc.fee(flow.id);
+    var payTotal = amount + (fee || 0);
     var panel = ui.openSheet(sell ? {
       title: "Confirm conversion",
       body: '<div class="upay">' +
@@ -632,18 +639,19 @@
     } : {
       title: "Confirm payment",
       body: '<div class="upay">' +
-        '<div class="upay__amount"><small>Amount</small><strong>' + KT.naira(amount) + "</strong>" +
+        '<div class="upay__amount"><small>' + (fee ? "Total (incl. " + KT.naira(fee) + " fee)" : "Amount") + "</small><strong>" + KT.naira(payTotal) + "</strong>" +
           "<span>" + KT.icon(flow.icon, 15) + ui.esc(flow.short + " · " + flow.recipient(st.values, cat)) + "</span></div>" +
         '<p class="field__label">Pay with</p>' +
         '<div class="upay__methods" role="radiogroup" aria-label="Payment method">' +
           '<button type="button" role="radio" aria-checked="true" class="upay__method is-on">' +
             '<span class="upay__micon">' + KT.icon("lock", 18) + "</span>" +
-            '<span class="upay__mtext"><strong>Card, bank transfer or USSD</strong><small>Secure checkout</small></span>' +
+            '<span class="upay__mtext"><strong>Card, bank transfer or USSD</strong><small>' + (svc.isDemo ? "Secure checkout" : "Secure checkout by Paystack") + "</small></span>" +
             '<span class="upkg__radio" aria-hidden="true"></span>' +
           "</button>" +
         "</div>" +
         (svc.isDemo ? ui.demoNote("Utility payments aren't live yet. Confirming will not charge you or contact any provider.") : "") +
-        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-confirm>Confirm payment · ' + KT.naira(amount) + "</button>" +
+        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-confirm>' +
+          (svc.isDemo ? "Confirm payment · " : "Continue to pay · ") + KT.naira(payTotal) + "</button>" +
         '<button type="button" class="btn btn--ghost btn--block" data-u-close-sheet>Cancel</button>' +
       "</div>"
     });
@@ -652,9 +660,21 @@
     btn.addEventListener("click", function () {
       var done = KT.busy(btn, "Processing…");
       if (!done) return;
-      var req = Object.assign(flow.request(st.values, cat), { clientRef: st.ref || svc.newRef() });
-      svc.purchase(req).then(function () {
-        /* Unreachable in Phase 1 — the demo adapter always refuses. */
+      var verifySec = flow.sections.filter(function (x) { return x.verify; })[0];
+      var verified = verifySec && st.verify[verifySec.id];
+      var req = Object.assign(flow.request(st.values, cat), {
+        clientRef: st.ref || svc.newRef(),
+        customerName: verified && verified.customer ? verified.customer.name : null
+      });
+      var redirecting = false;
+      svc.purchase(req).then(function (r) {
+        if (r && r.redirect) {
+          /* Live: hand over to Paystack. We come back to ?paid=1&reference=… */
+          redirecting = true;
+          btn.textContent = "Opening secure checkout…";
+          window.location.assign(r.redirect);
+          return;
+        }
         st.outcome = { status: "pending" };
       }, function (e) {
         st.outcome = {
@@ -662,11 +682,78 @@
           message: e && e.code === svc.CODES.PAYMENTS_UNAVAILABLE ? null : (e && e.message)
         };
       }).then(function () {
+        if (redirecting) return;
         done();
         ui.closeSheet();
         go(flow.id + "/done");
       });
     });
+  }
+
+  /* ======================================================================
+     Receipt — a real purchase, after Paystack or from history (live only)
+     ====================================================================== */
+
+  var receiptTimer = null;
+  var FINAL = { successful: 1, failed: 1, reversed: 1, cancelled: 1 };
+
+  function renderReceipt(ref, attempt) {
+    attempt = attempt || 0;
+    window.clearTimeout(receiptTimer);
+    if (attempt === 0) {
+      KT.mount(root, '<div class="uflow u-enter"><div class="uflow__narrow"><div class="ucard">' +
+        KT.loadingLabel("Checking your payment…") + KT.skeleton.lines(5) + "</div></div></div>");
+      scrollTop();
+    }
+    if (svc.isDemo) {
+      /* Demo mode has no real purchases to show. */
+      history.replaceState(null, "", window.location.pathname);
+      return renderHome();
+    }
+    svc.transaction(ref).then(function (t) {
+      if (parseHash().ref !== ref) return;               // navigated away
+      if (!t) {
+        KT.mount(root, '<div class="uflow"><div class="uflow__narrow">' + ui.statusView("failed", {
+          title: "We couldn't find that purchase", body: "It may belong to another account. Check your history.",
+          actions: '<a class="btn btn--primary btn--block" href="#">Back to Utilities</a>' }) + "</div></div>");
+        return;
+      }
+      paintReceipt(t);
+      /* Keep checking while the provider is still working on it. */
+      if (!FINAL[t.status] && attempt < 40) {
+        receiptTimer = window.setTimeout(function () { renderReceipt(ref, attempt + 1); }, attempt < 10 ? 3000 : 8000);
+      }
+    }).catch(function () {
+      if (attempt < 3) receiptTimer = window.setTimeout(function () { renderReceipt(ref, attempt + 1); }, 4000);
+    });
+  }
+
+  function paintReceipt(t) {
+    var flow = flows[t.service] || { icon: "receipt", short: t.service };
+    var status = t.status === "pending" ? "processing" : t.status;
+    var token = t.token
+      ? '<div class="utoken"><small>' + (t.service === "electricity" ? "Your token" : "PIN / reference") + "</small>" +
+          "<strong>" + ui.esc(t.token) + "</strong>" + (t.units ? "<span>" + ui.esc(t.units) + "</span>" : "") +
+          '<button type="button" class="btn btn--soft btn--sm" data-u-copy="' + ui.esc(t.token) + '">Copy</button></div>'
+      : "";
+    KT.mount(root,
+      '<div class="uflow u-enter">' +
+        '<div class="uflow__narrow">' +
+          ui.statusView(status, {
+            detail: token + '<div class="ustatus__detail"><p class="ustatus__label">' + ui.esc(flow.short) + " · " + ui.esc(t.id) + "</p>" +
+              ui.rows([
+                { label: "Account", value: t.account },
+                t.customerName ? { label: "Customer", value: t.customerName } : null,
+                t.product ? { label: "Product", value: t.product } : null,
+                { label: "Amount", value: KT.naira(t.amount) },
+                t.fee ? { label: "Service fee", value: KT.naira(t.fee) } : null,
+                { label: "Total paid", value: KT.naira(t.total), strong: true }
+              ].filter(Boolean)) + "</div>",
+            actions: '<a class="btn btn--primary btn--block" href="#">Back to Utilities</a>' +
+              (flows[t.service] ? '<a class="btn btn--ghost btn--block" href="#' + t.service + '">Buy again</a>' : "")
+          }) +
+        "</div>" +
+      "</div>");
   }
 
   /* ======================================================================
@@ -718,6 +805,10 @@
         var id = el.getAttribute("data-u-tile");
         var tile = KT.utilities.tiles.filter(function (x) { return x.id === id; })[0];
         if (tile && tile.soon) comingSoon(tile);
+        else if (!svc.isEnabled(id)) {
+          comingSoon({ label: tile ? tile.label : id, icon: tile ? tile.icon : "info",
+            blurb: "This service is paused for a moment. Please check back soon." });
+        }
         else go(id);
         return;
       }
@@ -727,6 +818,11 @@
         return;
       }
       if (t.closest("[data-u-hretry]")) return loadHistory();
+      if ((el = t.closest("[data-u-copy]"))) {
+        var text = el.getAttribute("data-u-copy");
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { KT.toast("Copied.", "success"); });
+        return;
+      }
 
       if (t.closest("[data-u-pinhelp]")) {
         ui.openSheet({
@@ -904,6 +1000,20 @@
     document.addEventListener("kt:services", onAuth);
 
     if (KT.cart && KT.cart.subscribe) KT.cart.subscribe(function () { paintBasket(); });
+
+    /* Coming back from Paystack: ?paid=1&reference=KTU-… → the receipt. */
+    var back = KT.param("reference") || KT.param("trxref");
+    if (KT.param("paid") && /^KTU-[0-9A-F]{18}$/.test(back || "")) {
+      history.replaceState(null, "", window.location.pathname + "#receipt/" + back);
+    }
+
+    /* The server switched us to live (js/utilities/service.js). */
+    document.addEventListener("kt:utilities-mode", function () {
+      svc = KT.utilities.service;
+      cats = {};
+      route();
+      loadHistory();
+    });
 
     route();
     loadHistory();

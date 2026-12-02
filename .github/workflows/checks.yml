@@ -23,6 +23,18 @@ jobs:
           for t in tests/utilities.cjs tests/preview-guard.cjs; do
             if [ -f "$t" ]; then node "$t"; fi
           done
+      - name: Database tests (migration 0088 in PGlite)
+        run: |
+          npm install --no-save --prefix /tmp/pg @electric-sql/pglite >/dev/null
+          NODE_PATH=/tmp/pg/node_modules node tests/utilities-db.cjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge Function tests
+        working-directory: supabase/functions
+        env:
+          DENO_NO_PACKAGE_JSON: "1"
+        run: deno test --allow-env --no-check _shared/
       - name: Build (preview and production)
         run: |
           bash scripts/build-site.sh preview /tmp/dist-preview

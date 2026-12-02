@@ -1,0 +1,103 @@
+/* ==========================================================================
+   utilities-purchase — open a server-priced purchase and start Paystack
+   --------------------------------------------------------------------------
+   POST { service, provider, account, amount?, variationCode?, meterType?,
+          phone?, customerName?, callbackUrl? }
+   → { reference, checkoutUrl, amount, fee, total }
+
+   PRICE IS DECIDED HERE, NEVER BY THE BROWSER:
+   - airtime / electricity: the customer chooses the amount; the database
+     enforces the per-service min/max (utility_settings).
+   - data / cable / internet: the browser sends only a plan CODE. The price
+     is read from the provider's live catalogue on the server; any amount the
+     browser sends is ignored.
+   - the service fee comes from utility_settings inside utility_open().
+   Nothing is bought from the provider until Paystack's signed webhook
+   confirms the exact total (paystack-webhook → settle_utility_payment).
+   ========================================================================== */
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { json, CORS } from "../_shared/paystack.ts";
+import { createVtpass, Service } from "../_shared/bills.ts";
+import { cleanAccount, localPhone, safeCallback, serviceClient, startPaystack, SERVICES } from "../_shared/utilities.ts";
+
+const provider = createVtpass();
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (!provider.configured()) return json({ error: "Utility payments are not configured.", code: "PAYMENTS_UNAVAILABLE" }, 503);
+
+  const asCaller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
+    { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
+  const { data: auth } = await asCaller.auth.getUser();
+  if (!auth?.user?.email) return json({ error: "Please sign in to pay." }, 401);
+
+  let b: Record<string, unknown>;
+  try { b = await req.json(); } catch { return json({ error: "Invalid request." }, 400); }
+
+  const service = String(b.service ?? "") as Service;
+  const prov = String(b.provider ?? "");
+  if (!(SERVICES as readonly string[]).includes(service) || !provider.supports(service, prov)) {
+    return json({ error: "Unknown service or provider." }, 400);
+  }
+
+  const contact = localPhone(b.phone);
+  let account = "";
+  let amount = 0;
+  let variationCode: string | null = null;
+  let productName: string | null = null;
+  let meterType: string | null = null;
+
+  if (service === "airtime" || service === "data") {
+    account = localPhone(b.account);
+    if (!account) return json({ error: "Enter a valid Nigerian phone number." }, 400);
+  } else {
+    account = cleanAccount(service, b.account);
+    if (account.length < 6) return json({ error: "Check the account number and try again." }, 400);
+    if (!contact) return json({ error: "Enter a valid phone number for your receipt." }, 400);
+  }
+
+  if (service === "airtime" || service === "electricity") {
+    amount = Math.floor(Number(b.amount));
+    if (!Number.isFinite(amount) || amount <= 0) return json({ error: "Enter an amount." }, 400);
+    if (service === "electricity") meterType = b.meterType === "postpaid" ? "postpaid" : "prepaid";
+    productName = service === "electricity" ? `${meterType} meter` : null;
+  } else {
+    variationCode = String(b.variationCode ?? "").slice(0, 80);
+    const plans = await provider.variations(service, prov);
+    const plan = plans.find((p) => p.code === variationCode);
+    if (!plan) return json({ error: "That plan is no longer available. Please choose again." }, 409);
+    amount = plan.price;                       // ← provider price, not the browser's
+    productName = plan.name;
+  }
+
+  const db = serviceClient();
+  const { data: opened, error } = await db.rpc("utility_open", {
+    p_user_id: auth.user.id,
+    p_service: service,
+    p_provider: prov,
+    p_biller_code: account,
+    p_amount: amount,
+    p_variation_code: variationCode,
+    p_product_name: productName,
+    p_meter_type: meterType,
+    p_contact_phone: contact || (service === "airtime" || service === "data" ? account : null),
+    p_customer_name: b.customerName ? String(b.customerName).slice(0, 160) : null,
+  });
+  if (error) {
+    const msg = String(error.message || "");
+    const unavailable = /not live|not available/i.test(msg);
+    return json({ error: msg || "Could not start this purchase.", code: unavailable ? "PAYMENTS_UNAVAILABLE" : "INVALID_REQUEST" },
+      unavailable ? 503 : 400);
+  }
+
+  try {
+    const pay = await startPaystack({
+      reference: opened.reference, total: opened.total, email: auth.user.email,
+      userId: auth.user.id, callbackUrl: safeCallback(b.callbackUrl),
+    });
+    return json({ ...opened, checkoutUrl: pay.checkoutUrl });
+  } catch (e) {
+    return json({ error: (e as Error).message, code: "NETWORK" }, 502);
+  }
+});
