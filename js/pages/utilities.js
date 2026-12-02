@@ -101,22 +101,27 @@
       "</button>";
     }).join("");
 
+    var cashOn = !!flows.airtimeCash;
+
     KT.mount(root,
       '<div class="uhome u-enter">' +
         '<section class="uhero" aria-labelledby="u-home-title">' +
           '<div class="uhero__text">' +
             '<p class="eyebrow eyebrow--light">Kandy\'s Utilities</p>' +
-            '<h1 class="display-lg" id="u-home-title" tabindex="-1" data-u-focus>Top up, pay bills &amp; cash out</h1>' +
-            "<p>Airtime, data, power, TV and internet — and turn spare airtime into cash. Right next to your favourite meals.</p>" +
+            '<h1 class="display-lg" id="u-home-title" tabindex="-1" data-u-focus>' +
+              (cashOn ? "Top up, pay bills &amp; cash out" : "Top up &amp; pay bills") + "</h1>" +
+            "<p>" + (cashOn
+              ? "Airtime, data, power, TV and internet — and turn spare airtime into cash. Right next to your favourite meals."
+              : "Airtime, data, electricity, TV and internet — right next to your favourite meals.") + "</p>" +
           "</div>" +
           '<span class="uhero__pill">' + KT.icon("sparkle", 15) + "Preview · payments launch soon</span>" +
         "</section>" +
 
         '<div class="uhome__grid">' +
           '<div class="uhome__main">' +
-            /* Airtime to cash gets its own banner: it is the newest service
-               and the one management asked to lead with. */
-            '<button type="button" class="ufeature" data-u-tile="airtimeCash">' +
+            /* Airtime to cash gets its own banner when it is switched on
+               (see OFF in js/utilities/flows.js). */
+            (cashOn ? '<button type="button" class="ufeature" data-u-tile="airtimeCash">' +
               '<span class="ufeature__ring" aria-hidden="true"></span>' +
               '<span class="ufeature__text">' +
                 '<span class="ufeature__eyebrow">' + KT.icon("sparkle", 14) + "New on Kandy's</span>" +
@@ -127,7 +132,7 @@
                 (KT.utilitiesDemo ? KT.utilitiesDemo.networks.map(function (n) { return ui.mono(n, "sm"); }).join("") : "") +
               "</span>" +
               '<span class="ufeature__cta">Convert now' + KT.icon("arrowRight", 16) + "</span>" +
-            "</button>" +
+            "</button>" : "") +
             '<section class="ucard usvc" aria-labelledby="u-svc-title">' +
               '<div class="ucard__head"><h2 id="u-svc-title">Services</h2>' +
                 '<span class="ucard__meta">Tap to start</span></div>' +
@@ -152,8 +157,8 @@
             '<section class="ucard uinfo" aria-labelledby="u-info-title">' +
               '<h2 id="u-info-title">' + KT.icon("info", 18) + "About this preview</h2>" +
               "<ul>" +
-                "<li>" + KT.icon("check", 15) + "<span>Explore every screen — airtime to cash, airtime, data, power, TV and internet.</span></li>" +
-                "<li>" + KT.icon("check", 15) + "<span>Plans, packages and rates marked <strong>Sample</strong> are illustrations, not live prices.</span></li>" +
+                "<li>" + KT.icon("check", 15) + "<span>Explore every screen — " + (cashOn ? "airtime to cash, " : "") + "airtime, data, power, TV and internet.</span></li>" +
+                "<li>" + KT.icon("check", 15) + "<span>Plans" + (cashOn ? ", packages and rates" : " and packages") + " marked <strong>Sample</strong> are illustrations, not live prices.</span></li>" +
                 "<li>" + KT.icon("check", 15) + "<span>No payment is taken and nothing is sent to a provider yet.</span></li>" +
               "</ul>" +
             "</section>" +

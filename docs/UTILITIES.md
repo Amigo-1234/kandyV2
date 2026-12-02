@@ -26,9 +26,14 @@ Existing files touched: `js/components/navbar.js` (tab bar), `js/core/kt.js`
 (icons), `js/services/auth.js` (`?next=utilities` added to the return-route
 allowlist), `README.md`.
 
-## Airtime to cash
+## Airtime to cash — currently switched OFF
 
-First service on the dashboard (management request). The customer picks a
+Paused at management's request (2026-12-02): `OFF = { airtimeCash: true }`
+in `js/utilities/flows.js`. It is hidden everywhere (tile, banner, history
+filter, `#airtimeCash` route). Set it to `false` to bring it back; the flow,
+sample data and bank logos are all kept.
+
+When on, it is the first service on the dashboard (management request). The customer picks a
 network (sample payout rate shown per network), the sending number, the
 airtime amount (live "You'll receive" estimate), their airtime **share PIN**
 (masked, never shown in summaries, cleared when the flow ends) and a bank

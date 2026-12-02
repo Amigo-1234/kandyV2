@@ -280,7 +280,19 @@
     accountLabel: "Customer ID", lede: "Renew your home or office broadband."
   });
 
-  var FLOWS = { airtimeCash: airtimeCash, airtime: airtime, data: data, electricity: electricity, cable: cable, internet: internet };
+  var ALL_FLOWS = { airtimeCash: airtimeCash, airtime: airtime, data: data, electricity: electricity, cable: cable, internet: internet };
+
+  /*
+     Services switched OFF. They disappear everywhere — dashboard tile and
+     banner, history filter, and their #route — but their code, sample data
+     and logos stay, so turning one back on is a one-line change here.
+
+     airtimeCash: paused at management's request (2026-12-02).
+  */
+  var OFF = { airtimeCash: true };
+
+  var FLOWS = {};
+  Object.keys(ALL_FLOWS).forEach(function (k) { if (!OFF[k]) FLOWS[k] = ALL_FLOWS[k]; });
 
   /* Dashboard tiles, in display order. `soon` tiles open an explainer. */
   var TILES = [
@@ -298,5 +310,6 @@
 
   KT.utilities = KT.utilities || {};
   KT.utilities.flows = FLOWS;
-  KT.utilities.tiles = TILES;
+  KT.utilities.tiles = TILES.filter(function (t) { return !OFF[t.id]; });
+  KT.utilities.isOn = function (id) { return !!FLOWS[id]; };
 })(/** @type {any} */ (window).KT || (/** @type {any} */ (window).KT = {}));
