@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
 
   const db = serviceClient();
   const { data: row } = await db.from("utility_transactions")
-    .select("reference, status, provider_request_id")
+    .select("reference, status, provider_request_id, provider_txn_id, service, provider, biller_code, amount, variation_code, meter_type, contact_phone")
     .eq("provider_request_id", requestId)
     .maybeSingle();
   if (!row || !["processing", "pending"].includes(row.status)) return ACK();

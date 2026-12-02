@@ -138,16 +138,21 @@ Deno.test("interpretation: refusals fail; outages and timeouts stay pending", ()
   assertEquals(interpretNyra({ status: 200, body: { success: true, data: { status: "processing" } } }).state, "pending");
 });
 
-Deno.test("timeout on pay → pending, and requery without Nyra's reference never re-buys", async () => {
-  const f = fakeNyra({ "POST /business/vas/airtime/purchase": () => null });
+Deno.test("timeout → pending; recheck re-sends the SAME idempotency key and gets Nyra's reference", async () => {
+  let n = 0;
+  const f = fakeNyra({ "POST /business/vas/airtime/purchase": () => (++n === 1 ? null
+    : { status: 200, body: { success: true, data: { reference: "NYR-AIR-9", amount: 500, status: "delivered" } } }) });
   try {
     const p = createNyra(env);
-    const r = await p.pay({ service: "airtime", provider: "mtn", biller_code: "08031234567", amount: 500 }, "K5");
+    const row = { service: "airtime" as const, provider: "mtn", biller_code: "08031234567", amount: 500 };
+    const r = await p.pay(row, "KTN5");
     assertEquals([r.state, r.providerTxnId], ["pending", null]);
-    const before = f.calls.length;
-    const q = await p.requery("K5", null);
-    assertEquals(q.state, "pending");
-    assertEquals(f.calls.length, before, "no call made — nothing re-sent");
+    const q = await p.requery("KTN5", null, row);
+    const sends = f.calls.filter((c) => c.key.includes("airtime/purchase"));
+    assertEquals(sends.map((c) => c.headers["Idempotency-Key"]), ["KTN5", "KTN5"], "same key both times");
+    assertEquals([q.state, q.providerTxnId], ["delivered", "NYR-AIR-9"]);
+    const none = await p.requery("", null, null);
+    assertEquals(none.state, "pending", "no key and no reference → never a blind re-buy");
   } finally { f.restore(); }
 });
 

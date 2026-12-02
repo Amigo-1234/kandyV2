@@ -37,7 +37,8 @@ Deno.serve(async (req) => {
   const reference = String(b.reference ?? "");
   if (!/^KTU-[0-9A-F]{18}$/.test(reference)) return json({ error: "Invalid reference." }, 400);
   const { data: row } = await db.from("utility_transactions")
-    .select("reference, status, provider_request_id, provider_txn_id, paid_at").eq("reference", reference).maybeSingle();
+    .select("reference, status, provider_request_id, provider_txn_id, paid_at, service, provider, biller_code, amount, variation_code, meter_type, contact_phone")
+    .eq("reference", reference).maybeSingle();
   if (!row) return json({ error: "Not found." }, 404);
 
   if (b.action === "recheck") {

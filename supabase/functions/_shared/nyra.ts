@@ -24,12 +24,14 @@
    Purchases debit Kandy's prefunded Nyra float. Nyra has no separate
    sandbox: test with small real purchases once the float is funded.
 
-   OPEN QUESTIONS FOR NYRA (behaviour is conservative until answered):
-   - Do VAS purchases honour an Idempotency-Key / client reference? We SEND
-     one (Idempotency-Key + X-Request-Id, as Nyra's transfer API uses) but
-     never RE-SEND a purchase relying on it. A timed-out purchase with no
-     Nyra reference stays "pending" for a person to check — it is never
-     retried automatically and never assumed failed.
+   IDEMPOTENCY (confirmed by Nyra, 2 Dec 2026): every purchase may carry an
+   Idempotency-Key, and Nyra's own reference is what its history is searched
+   by. Each purchase is sent with our request id as its Idempotency-Key. If
+   Nyra never answered (timeout), the recheck RE-SENDS THE SAME REQUEST WITH
+   THE SAME KEY: Nyra returns the original outcome instead of buying again,
+   and gives us its reference for later lookups.
+
+   STILL TO CONFIRM WITH NYRA:
    - The exact field carrying the electricity token in responses/webhooks:
      we read token / purchased_code / pin / electricity_token, whichever exists.
 
@@ -247,12 +249,15 @@ export function createNyra(env: (k: string) => string | undefined = (k) => Deno.
       return { state: "failed", code: "local", message: "Service not offered by this provider.", raw: null };
     },
 
-    /** Nyra looks purchases up by ITS reference. Without one we cannot know: pending. */
-    async requery(_requestId: string, providerTxnId?: string | null): Promise<ProviderResult> {
-      if (!providerTxnId) {
-        return { state: "pending", code: "no_reference", message: "No provider reference yet — check in the Nyra dashboard.", raw: null };
+    /** By Nyra's reference when we have it; otherwise re-send the SAME
+     *  idempotent request (same key → Nyra replays the original outcome). */
+    async requery(requestId: string, providerTxnId?: string | null, row?: PurchaseRow | null): Promise<ProviderResult> {
+      if (providerTxnId) {
+        return interpretNyra(await call("GET", `/business/transactions/${encodeURIComponent(providerTxnId)}`));
       }
-      return interpretNyra(await call("GET", `/business/transactions/${encodeURIComponent(providerTxnId)}`));
+      if (row && requestId) return this.pay(row, requestId);
+      return { state: "pending", code: "no_reference", message: "No provider reference yet.",
+        token: null, units: null, cost: null, commission: null, providerTxnId: null, raw: null };
     },
 
     async balance() {

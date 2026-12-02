@@ -49,8 +49,10 @@ export interface BillsProvider {
   variations(service: Service, provider: string): Promise<Variation[]>;
   verify(service: Service, provider: string, account: string, meterType?: string): Promise<VerifyResult>;
   pay(row: PurchaseRow, requestId: string): Promise<ProviderResult>;
-  /** providerTxnId: the provider's own reference, when it gave one (Nyra needs it). */
-  requery(requestId: string, providerTxnId?: string | null): Promise<ProviderResult>;
+  /** providerTxnId: the provider's own reference, when it gave one (Nyra needs it).
+   *  row: the purchase, for providers that look up by re-sending the same
+   *  idempotent request (Nyra, when it never answered the first time). */
+  requery(requestId: string, providerTxnId?: string | null, row?: PurchaseRow | null): Promise<ProviderResult>;
   balance(): Promise<number | null>;
 }
 
@@ -229,7 +231,7 @@ export function createVtpass(env: (k: string) => string | undefined = (k) => Den
       return interpretVtpass(await call("POST", "pay", body));
     },
 
-    async requery(requestId, _providerTxnId) {
+    async requery(requestId, _providerTxnId, _row) {
       return interpretVtpass(await call("POST", "requery", { request_id: requestId }));
     },
 

@@ -664,6 +664,19 @@ begin
 end;
 $$;
 
+/* The scheduled requery's shared secret, from Vault. Service role only;
+   plpgsql so a database without Vault can still create it. */
+create or replace function public.utility_requery_secret()
+returns text language plpgsql stable security definer set search_path = public as $$
+declare v text;
+begin
+  select decrypted_secret into v from vault.decrypted_secrets where name = 'utilities_requery_secret';
+  return v;
+exception when others then
+  return null;
+end;
+$$;
+
 /* Lets the utilities-admin Edge Function confirm, AS THE CALLER, that they
    may act — before it uses its own service-role powers. */
 create or replace function public.admin_utility_can_act()
@@ -684,6 +697,7 @@ revoke all on function public.utility_set_token(text,text,text,text)            
 revoke all on function public.utility_due(integer)                                         from public, anon, authenticated;
 revoke all on function public.utility_touch(text)                                          from public, anon, authenticated;
 revoke all on function public.utility_expire_stale()                                       from public, anon, authenticated;
+revoke all on function public.utility_requery_secret()                                     from public, anon, authenticated;
 
 grant execute on function public.utility_open(uuid,text,text,text,integer,text,text,text,text,text) to service_role;
 grant execute on function public.settle_utility_payment(text,integer,text,text,text,jsonb)    to service_role;
@@ -694,6 +708,7 @@ grant execute on function public.utility_set_token(text,text,text,text)         
 grant execute on function public.utility_due(integer)                                         to service_role;
 grant execute on function public.utility_touch(text)                                          to service_role;
 grant execute on function public.utility_expire_stale()                                       to service_role;
+grant execute on function public.utility_requery_secret()                                     to service_role;
 
 revoke all on function public.utility_public_settings() from public;
 grant execute on function public.utility_public_settings() to anon, authenticated;
@@ -725,8 +740,9 @@ commit;
    --------------------------------------------------------------------------
    Separate from the transaction above so a project without pg_cron still
    gets every table and function. The job POSTs to the utilities-requery
-   Edge Function with a shared secret held in Vault (written by the deploy
-   step, never in this file). The function does nothing while utilities are
+   Edge Function with a shared secret held in Vault, GENERATED randomly here
+   the first time: it never appears in this file or in any chat, and the
+   function reads the same value back from Vault. The function does nothing while utilities are
    not live.
    ========================================================================== */
 do $$
@@ -738,6 +754,11 @@ begin
       perform vault.create_secret(
         'https://opnddlqzdetysqozafko.supabase.co/functions/v1/utilities-requery',
         'utilities_requery_url', 'Edge Function that rechecks in-flight utility purchases');
+    end if;
+    if not exists (select 1 from vault.secrets where name = 'utilities_requery_secret') then
+      perform vault.create_secret(
+        replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''),
+        'utilities_requery_secret', 'Shared secret between pg_cron and utilities-requery');
     end if;
     perform cron.unschedule(jobid) from cron.job where jobname = 'utilities-requery';
     perform cron.schedule('utilities-requery', '*/5 * * * *', $job$

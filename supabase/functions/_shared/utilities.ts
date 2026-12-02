@@ -90,7 +90,7 @@ export async function recheck(db: SupabaseClient, provider: BillsProvider, row: 
   if (row.status === "failed") return refund(db, row.reference);
   if (!row.provider_request_id && !row.provider_txn_id) return { status: row.status };
 
-  const r = await provider.requery(row.provider_request_id, row.provider_txn_id ?? null);
+  const r = await provider.requery(row.provider_request_id, row.provider_txn_id ?? null, row as PurchaseRow);
   if (r.state === "pending") {
     await db.rpc("utility_touch", { p_reference: row.reference });
     return { status: "pending" };

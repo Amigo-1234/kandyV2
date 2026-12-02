@@ -181,7 +181,7 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   eq([ov.delivered, Number(ov.sales), Number(ov.commission)], [2, 3000, 30], 'overview totals');
 
   // ---- Grants: the browser can't call any write function ---------------------------
-  for (const fn of ['utility_open', 'settle_utility_payment', 'utility_claim', 'utility_record', 'utility_refund_update', 'utility_set_token', 'utility_due', 'utility_expire_stale']) {
+  for (const fn of ['utility_open', 'settle_utility_payment', 'utility_claim', 'utility_record', 'utility_refund_update', 'utility_set_token', 'utility_due', 'utility_expire_stale', 'utility_requery_secret']) {
     const g = await one(`select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) a,
                                 bool_or(has_function_privilege('anon', p.oid, 'execute')) b,
                                 bool_or(has_function_privilege('service_role', p.oid, 'execute')) s
