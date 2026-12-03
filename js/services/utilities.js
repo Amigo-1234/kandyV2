@@ -51,9 +51,16 @@ export const utilitiesService = {
     return data;
   },
 
-  /** The customer's own Nyra account number for funding (created once). */
-  async walletAccount() {
-    return invoke("utilities-wallet", { action: "account" });
+  /** Start a top-up: a one-time account number for exactly this amount. */
+  async fund(amount) {
+    return invoke("utilities-wallet", { action: "fund", amount });
+  },
+
+  /** Follow a top-up: { status: pending|paid|expired|failed, account, amount, credited, expiresAt }. */
+  async funding(reference) {
+    const { data, error } = await supabase.rpc("my_utility_funding", { p_reference: reference });
+    if (error) throw error;
+    return data;
   },
 
   /** Move money from Kandy's wallet. requestId makes a retry/double tap harmless. */

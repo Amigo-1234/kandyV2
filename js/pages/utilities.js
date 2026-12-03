@@ -666,44 +666,121 @@
     });
   }
 
-  /* Add money: the customer's own account number. Any transfer into it lands
-     in the Utility wallet automatically. */
+  /* Add money: a ONE-TIME account number for exactly the amount chosen,
+     valid for 30 minutes. The transfer is credited by Nyra's signed webhook;
+     this sheet just follows it. */
+  var fundTimer = null;
+
   function openAddMoney(need) {
-    var acc = wallet && wallet.account;
-    var body = '<div class="ufund">' +
-      (need ? '<p class="ufund__need">You need ' + KT.naira(need) + " more for this purchase.</p>" : "") +
-      (acc
-        ? '<p class="ufund__lead">Transfer any amount from your bank app to your personal account number. It arrives in your Utility wallet automatically.</p>' +
-          '<div class="ufund__acct">' +
-            '<small>' + ui.esc(acc.bank || "Bank") + "</small>" +
-            '<strong>' + ui.esc(acc.number) + "</strong>" +
-            '<span>' + ui.esc(acc.name || "") + "</span>" +
-            copyBtn(acc.number, "Copy number") +
-          "</div>" +
-          '<ul class="ufund__tips"><li>' + KT.icon("check", 15) + "<span>This number is yours. Use it any time.</span></li>" +
-          "<li>" + KT.icon("check", 15) + "<span>Your balance updates within a minute or two of the transfer.</span></li></ul>"
-        : '<p class="ufund__lead">Get your own account number once. After that, anything you transfer to it goes straight into your Utility wallet.</p>' +
-          (svc.isDemo ? ui.demoNote("Your personal account number will appear here when Utilities launch.") : "") +
-          '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-getacct>Get my account number</button>') +
-      '<button type="button" class="btn btn--ghost btn--block" data-u-sheet-move>' + KT.icon("swap", 17) + "Move from Kandy's wallet instead</button>" +
-    "</div>";
-    var panel = ui.openSheet({ title: "Add money", body: body });
-    bindSheetCopy(panel);
-    var mv = KT.qs("[data-u-sheet-move]", panel);
-    if (mv) mv.addEventListener("click", function () { openMove(need); });
-    var get = /** @type {HTMLButtonElement|null} */ (KT.qs("[data-u-getacct]", panel));
-    if (get) get.addEventListener("click", function () {
-      var done = KT.busy(get, "Creating your account number…");
+    window.clearTimeout(fundTimer);
+    var min = wallet && wallet.fundingMin ? wallet.fundingMin : 300;
+    var max = wallet && wallet.fundingMax ? wallet.fundingMax : 500000;
+    var start = need ? Math.max(min, Math.ceil(need / 100) * 100) : "";
+    var panel = ui.openSheet({
+      title: "Add money",
+      onClose: function () { window.clearTimeout(fundTimer); },
+      body: '<div class="ufund">' +
+        (need ? '<p class="ufund__need">You need ' + KT.naira(need) + " more for this purchase.</p>" : "") +
+        '<p class="ufund__lead">Choose an amount. We\'ll give you an account number to transfer it to from your bank app.</p>' +
+        '<label class="field"><span class="field__label">Amount</span>' +
+          '<span class="umove__input"><span aria-hidden="true">₦</span>' +
+          '<input class="input" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="1,000" value="' + start + '" data-u-fund-amt></span></label>' +
+        '<div class="ufund__chips">' + [1000, 2000, 5000, 10000].map(function (a) {
+          return '<button type="button" class="chip" data-u-fund-chip="' + a + '">' + KT.naira(a) + "</button>"; }).join("") + "</div>" +
+        '<p class="field__error" data-u-fund-err hidden></p>' +
+        (svc.isDemo ? ui.demoNote("Adding money isn't live yet. No account number will be created.") : "") +
+        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-fund-go>Get account number</button>' +
+        '<button type="button" class="btn btn--ghost btn--block" data-u-sheet-move>' + KT.icon("swap", 17) + "Move from Kandy's wallet instead</button>" +
+      "</div>"
+    });
+    var input = /** @type {HTMLInputElement} */ (KT.qs("[data-u-fund-amt]", panel));
+    var err = KT.qs("[data-u-fund-err]", panel);
+    var go = /** @type {HTMLButtonElement} */ (KT.qs("[data-u-fund-go]", panel));
+    function amount() { return Math.floor(Number(String(input.value).replace(/[^0-9]/g, ""))) || 0; }
+    function check() {
+      var a = amount();
+      var e = !a ? "" : a < min ? "The minimum is " + KT.naira(min) + "." : a > max ? "The maximum is " + KT.naira(max) + "." : "";
+      err.textContent = e; err.hidden = !e;
+      go.disabled = !a || !!e;
+      go.textContent = a && !e ? "Get account number for " + KT.naira(a) : "Get account number";
+    }
+    input.addEventListener("input", check);
+    KT.qsa("[data-u-fund-chip]", panel).forEach(function (c) {
+      c.addEventListener("click", function () { input.value = c.getAttribute("data-u-fund-chip"); check(); });
+    });
+    check();
+    KT.qs("[data-u-sheet-move]", panel).addEventListener("click", function () { openMove(need); });
+    go.addEventListener("click", function () {
+      var done = KT.busy(go, "Creating your account number…");
       if (!done) return;
-      svc.walletAccount().then(function (a) {
-        wallet = Object.assign({}, wallet || {}, { account: a });
+      svc.fund(amount()).then(function (f) {
         done();
-        openAddMoney(need);
+        showFunding(f);
       }, function (e) {
         done();
-        KT.toast((e && e.message) || "Couldn't create your account number. Please try again.", "error");
+        err.textContent = (e && e.message) || "We couldn't create an account number. Please try again.";
+        err.hidden = false;
       });
     });
+  }
+
+  function showFunding(f) {
+    window.clearTimeout(fundTimer);
+    var acc = f.account || {};
+    var panel = ui.openSheet({
+      title: "Transfer to add money",
+      onClose: function () { window.clearTimeout(fundTimer); },
+      body: '<div class="ufund">' +
+        '<p class="ufund__lead">Transfer <strong>exactly ' + KT.naira(f.amount) + "</strong> from your bank app to this account. It's for this top-up only.</p>" +
+        '<div class="ufund__acct">' +
+          "<small>" + ui.esc(acc.bank || "Bank") + "</small>" +
+          "<strong>" + ui.esc(acc.number || "") + "</strong>" +
+          "<span>" + ui.esc(acc.name || "") + "</span>" +
+          '<div class="ufund__copy">' + copyBtn(acc.number || "", "Copy number") + copyBtn(String(f.amount), "Copy amount") + "</div>" +
+        "</div>" +
+        '<div class="ufund__wait" data-u-fund-state aria-live="polite">' + KT.spinner(16) +
+          '<span>Waiting for your transfer… <b data-u-fund-left></b></span></div>' +
+        '<ul class="ufund__tips"><li>' + KT.icon("info", 15) + "<span>Send the exact amount, in one transfer.</span></li>" +
+          "<li>" + KT.icon("check", 15) + "<span>Your Utility wallet updates by itself, usually within a minute. You can close this.</span></li></ul>" +
+        '<button type="button" class="btn btn--ghost btn--block" data-u-close-sheet>Close</button>' +
+      "</div>"
+    });
+    bindSheetCopy(panel);
+    var state = KT.qs("[data-u-fund-state]", panel);
+    var expires = new Date(f.expiresAt).getTime();
+
+    function tick() {
+      var left = KT.qs("[data-u-fund-left]", panel);
+      if (left && expires) {
+        var ms = Math.max(0, expires - Date.now());
+        left.textContent = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0") + " left";
+      }
+    }
+    function finish(html) { if (state) { state.className = "ufund__done"; state.innerHTML = html; } }
+    var polls = 0;
+    function poll() {
+      if (!document.body.contains(panel)) return;
+      tick();
+      if (polls++ % 5) { fundTimer = window.setTimeout(poll, 1000); return; }   // ask the server every ~5s
+      svc.funding(f.reference).then(function (s) {
+        if (!document.body.contains(panel)) return;
+        if (s && s.status === "paid") {
+          finish(KT.icon("check", 18) + "<span><b>" + KT.naira(s.credited != null ? s.credited : s.amount) + "</b> added to your Utility wallet.</span>");
+          KT.toast("Utility wallet funded.", "success");
+          loadWallet();
+          return;
+        }
+        if (s && (s.status === "expired" || s.status === "failed")) {
+          finish(KT.icon("alert", 18) + '<span>This account number has expired. If you already sent money, it will still be added once it arrives. ' +
+            '<button type="button" class="btn btn--soft btn--sm" data-u-fund-again>Start again</button></span>');
+          var again = KT.qs("[data-u-fund-again]", panel);
+          if (again) again.addEventListener("click", function () { openAddMoney(0); });
+          return;
+        }
+        fundTimer = window.setTimeout(poll, 1000);
+      }, function () { fundTimer = window.setTimeout(poll, 3000); });
+    }
+    poll();
   }
 
   /* Move money from Kandy's wallet. The fee comes out of the amount moved. */

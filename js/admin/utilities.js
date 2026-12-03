@@ -108,7 +108,9 @@
       ? (live ? '<span class="utadm-badge utadm-badge--good">Live</span>' : '<span class="utadm-badge utadm-badge--muted">Not live — demo mode</span>')
       : "";
     return '<header class="apage__head"><div><h1>Utilities ' + mode + "</h1>" +
-      '<p class="apage__lede">Airtime, data, electricity, cable TV and internet purchases.</p></div></header>';
+      '<p class="apage__lede">Airtime, data, electricity, cable TV and internet purchases.' +
+        (KT.env && KT.env.preview ? " <strong>Preview: view only — changes are switched off here.</strong>" : "") +
+        "</p></div></header>";
   }
 
   function txRowHTML(t) {
@@ -391,7 +393,10 @@
 
   KT.admin.views.utilities = function (c) {
     ctx = c || ctx;
-    var backend = !!(KT.config && KT.config.utilities && KT.config.utilities.backend);
+    /* The preview site shows the real data read-only: the preview guard
+       blocks every change (Go live, fees, refunds) before it leaves the browser. */
+    var preview = !!(KT.env && KT.env.preview);
+    var backend = !!(KT.config && KT.config.utilities && KT.config.utilities.backend) || preview;
     var qp = KT.admin.routeParams();
     state = {
       backend: backend, tab: "transactions",

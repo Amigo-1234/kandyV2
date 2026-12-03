@@ -56,6 +56,7 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   `);
   await db.exec(fs.readFileSync('supabase/migrations/20261202000088_utilities.sql', 'utf8'));
   await db.exec(fs.readFileSync('supabase/migrations/20261203000089_utility_wallet_payments.sql', 'utf8'));
+  await db.exec(fs.readFileSync('supabase/migrations/20261203000090_utility_wallet_funding_accounts.sql', 'utf8'));
 
   const ALICE = '00000000-0000-0000-0000-0000000000a1';
   const BOB = '00000000-0000-0000-0000-0000000000b2';
@@ -252,6 +253,39 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   eq(f.status, 'unknown_account', 'funding: unknown account ignored');
   ok((await one("select count(*)::int c from notifications where title = 'Utility wallet funded'")).c === 2, 'funding: customer notified');
 
+  // One-time account numbers (0090)
+  await rejects('select public.utility_wallet_funding_open($1, 200)', [ALICE], /between/, 'one-time: below ₦300 refused');
+  const fo = (await one('select public.utility_wallet_funding_open($1, 1000) as r', [ALICE])).r;
+  ok(/^KTUF[0-9A-F]{18}$/.test(fo.reference) && fo.amount === 1000, 'one-time: top-up opened with unique reference');
+  const fs1 = (await one("select public.utility_wallet_funding_set_account($1,'9876543210','KANDYS/PAYMENT','Polaris Bank','dva_1', now() + interval '30 minutes') as r", [fo.reference])).r;
+  eq([fs1.status, fs1.account.number], ['pending', '9876543210'], 'one-time: account number attached');
+  await as(BOB, 'customer');
+  eq((await one('select public.my_utility_funding($1) as r', [fo.reference])).r, null, "one-time: others can't see your top-up");
+  await as(null, '');
+  const before = await util(ALICE);
+  let ff = (await one("select public.utility_wallet_fund($1,'9876543210','sess_f1',1000,1000,0,'{}'::jsonb) as r", [fo.reference])).r;
+  eq([ff.status, await util(ALICE)], ['ok', before + 1000], 'one-time: transfer credited to the right customer');
+  ff = (await one("select public.utility_wallet_fund($1,'9876543210','sess_f1',1000,1000,0,'{}'::jsonb) as r", [fo.reference])).r;
+  eq([ff.status, await util(ALICE)], ['duplicate', before + 1000], 'one-time: webhook retry never credits twice');
+  await as(ALICE, 'customer');
+  const mf = (await one('select public.my_utility_funding($1) as r', [fo.reference])).r;
+  eq([mf.status, mf.credited], ['paid', 1000], 'one-time: customer sees it paid');
+  await as(null, '');
+  const fo2 = (await one('select public.utility_wallet_funding_open($1, 500) as r', [ALICE])).r;
+  await q("update utility_wallet_fundings set expires_at = now() - interval '1 minute' where reference = $1", [fo2.reference]);
+  await as(ALICE, 'customer');
+  eq((await one('select public.my_utility_funding($1) as r', [fo2.reference])).r.status, 'expired', 'one-time: unpaid account shows expired');
+  await as(null, '');
+  await q('select public.utility_wallet_funding_open($1, 500)', [ALICE]);
+  await rejects('select public.utility_wallet_funding_open($1, 500)', [ALICE], /several top-ups/, 'one-time: abuse brake after 3 in 30 min');
+  // bring Alice back to where the purchase tests expect her
+  await q("update utility_wallets set balance = balance - 1000 where user_id = $1", [ALICE]);
+  await q("insert into utility_wallet_ledger (user_id,type,reason,amount,balance_after,reference) select $1,'debit','adjustment',1000,balance,'test-adjust' from utility_wallets where user_id = $1", [ALICE]);
+  for (const fn of ['utility_wallet_funding_open', 'utility_wallet_funding_set_account', 'utility_wallet_funding_fail']) {
+    const g = await one(`select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) a from pg_proc p where proname = $1`, [fn]);
+    ok(!g.a, fn + ': not callable from the browser');
+  }
+
   // Paying for a purchase
   const big = await open(2000);
   const nf = await payW(ALICE, big.reference);
@@ -298,7 +332,7 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   eq((await one('select public.my_utility_transaction($1) as r', [w2.reference])).r.paidWith, 'wallet', 'receipt shows paid with wallet');
   await as(OWNER, 'owner');
   const ov2 = (await one('select public.admin_utility_overview(30) as r')).r;
-  eq([ov2.walletsTotal, ov2.transferFees, ov2.bankFunding], [450 + 2980, 50, 2980], 'overview: wallet totals, transfer fees, bank funding');
+  eq([ov2.walletsTotal, ov2.transferFees, ov2.bankFunding], [450 + 2980, 50, 2980 + 1000], 'overview: wallet totals, transfer fees, bank funding');
   await as(null, '');
   for (const fn of ['utility_pay_from_wallet', 'utility_wallet_refund', 'utility_wallet_move', 'utility_wallet_fund', 'utility_wallet_account', 'utility_wallet_set_account']) {
     const g = await one(`select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) a,

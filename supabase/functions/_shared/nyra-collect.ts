@@ -5,13 +5,19 @@
      POST /business/wallets/static-virtual-accounts
           { external_reference (10–26 chars), meta: { customer_name, customer_email, phone_number } }
        → data { id, account_number, account_name, bank_name }
+   One-time (dynamic) account for an exact amount — what Kandy's uses:
+     POST /business/wallets/single-use-virtual-accounts
+          { external_reference, amount (min ₦300), expiresIn (s), meta }
+       → data { id, account_number, account_name, bank_name, expiry_date }
    Pay-in confirmation:
      webhook managed_wallet.temporary_account_funded (signed, see utilities-nyra-webhook)
-     GET /business/wallets/static-virtual-accounts/{sessionId}/status
+     GET /business/wallets/funding-accounts/{sessionId}/status
        → data { amount_paid, status, external_reference }
 
-   Nyra confirmed (Dec 2026) that no customer BVN/NIN is needed for these
-   accounts on Kandy's business. Same secrets as the bills adapter.
+   Static accounts were refused on 3 Dec 2026 without a customer BVN/NIN.
+   Management chose one-time (dynamic) accounts; whether Nyra needs a BVN
+   for those on Kandy's account is confirmed by the first live top-up.
+   Same secrets as the bills adapter.
    ========================================================================== */
 
 const clean = (v: string | undefined) => String(v ?? "").trim().replace(/^Bearer\s+/i, "");
@@ -61,9 +67,27 @@ export function nyraCollect(env: (k: string) => string | undefined = (k) => Deno
                message: String(r?.body?.message ?? "Could not create your account number right now.") };
     },
 
-    /** Nyra's own record of a pay-in. null = Nyra didn't answer. */
+    /** One-time account for an exact amount (Nyra "dynamic" account). */
+    async createDynamicAccount(o: { externalRef: string; amount: number; expiresIn: number; name: string; email?: string | null; phone?: string | null }) {
+      const meta: Record<string, string> = { customer_name: o.name.slice(0, 80) };
+      if (o.email) meta.customer_email = o.email;
+      if (o.phone) meta.phone_number = o.phone;
+      const r = await call("POST", "/business/wallets/single-use-virtual-accounts",
+        { external_reference: o.externalRef, amount: o.amount, expiresIn: o.expiresIn, meta }, o.externalRef);
+      const d = r?.body?.data;
+      if (r && r.status < 300 && d?.account_number) {
+        const exp = d.expiry_date ? new Date(d.expiry_date) : null;
+        return { ok: true as const, id: String(d.id ?? ""), number: String(d.account_number),
+                 name: String(d.account_name ?? ""), bank: String(d.bank_name ?? ""),
+                 expiresAt: exp && !isNaN(exp.getTime()) ? exp.toISOString() : null };
+      }
+      return { ok: false as const, status: r?.status ?? 0,
+               message: String(r?.body?.message ?? "Could not create an account number right now.") };
+    },
+
+    /** Nyra's own record of a pay-in (static or dynamic). null = Nyra didn't answer. */
     async staticStatus(sessionId: string) {
-      const r = await call("GET", `/business/wallets/static-virtual-accounts/${encodeURIComponent(sessionId)}/status`);
+      const r = await call("GET", `/business/wallets/funding-accounts/${encodeURIComponent(sessionId)}/status`);
       if (!r || r.status >= 500) return null;
       const d = r.body?.data ?? {};
       return { found: r.status < 300, status: String(d.status ?? "").toLowerCase(),

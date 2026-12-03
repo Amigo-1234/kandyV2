@@ -37,7 +37,7 @@ export const READ_ONLY_RPCS = new Set([
   "my_signup_partner_code", "my_staff_flag_status", "partner_code_lookup",
   "staff_announcements_list", "staff_day_report", "staff_flag_summary", "staff_flags_list",
   /* Utilities (migration 0088) — all STABLE reads. */
-  "utility_public_settings", "my_utility_transactions", "my_utility_wallet", "my_utility_transaction",
+  "utility_public_settings", "my_utility_transactions", "my_utility_wallet", "my_utility_funding", "my_utility_transaction",
   "admin_utility_transactions", "admin_utility_transaction", "admin_utility_overview",
   "admin_utility_settings"
 ]);

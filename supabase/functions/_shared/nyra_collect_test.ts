@@ -35,3 +35,14 @@ Deno.test("pay-in status: parsed; Nyra down → null", async () => {
   await withFetch(() => new Response("oops", { status: 503 }),
     async () => assertEquals(await nyraCollect(env).staticStatus("sess_1"), null));
 });
+
+Deno.test("one-time account: exact amount + expiry, no BVN", () =>
+  withFetch(() => new Response(JSON.stringify({ success: true, data: { id: "dva_1", account_number: "9876543210", account_name: "KANDYS/PAYMENT", bank_name: "Polaris Bank", amount: 1000, expiry_date: "2026-12-03T15:00:00.000Z" } }), { status: 201 }),
+    async (seen) => {
+      const r = await nyraCollect(env).createDynamicAccount({ externalRef: "KTUF0123456789ABCDEF01", amount: 1000, expiresIn: 1800, name: "Ada" });
+      assertEquals(r, { ok: true, id: "dva_1", number: "9876543210", name: "KANDYS/PAYMENT", bank: "Polaris Bank", expiresAt: "2026-12-03T15:00:00.000Z" });
+      assertEquals(seen[0].url.endsWith("/business/wallets/single-use-virtual-accounts"), true);
+      const body = JSON.parse(seen[0].init.body);
+      assertEquals([body.amount, body.expiresIn, body.external_reference], [1000, 1800, "KTUF0123456789ABCDEF01"]);
+      assertEquals("bvn" in body.meta, false);
+    }));

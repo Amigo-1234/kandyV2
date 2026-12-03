@@ -2241,3 +2241,41 @@
   color: var(--ink-3);
   font-size: 0.85rem;
 }
+.ufund__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -4px;
+}
+.ufund__copy {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.ufund__wait,
+.ufund__done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.ufund__wait b {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ufund__done {
+  background: var(--kt-pink-50);
+  color: var(--ink);
+}
+.ufund__done > svg {
+  flex: none;
+  color: var(--kt-pink);
+}
+.ufund__done .btn {
+  margin-left: 6px;
+}

@@ -153,11 +153,12 @@
           transferFee: 50, transferMin: 100, live: false, recent: [] };
       });
     },
-    walletAccount: function () {
+    fund: function () {
       return wait(700).then(function () {
-        throw UtilityError(CODES.PAYMENTS_UNAVAILABLE, "Your personal account number will be available when Utilities launch.");
+        throw UtilityError(CODES.PAYMENTS_UNAVAILABLE, "Adding money by bank transfer will be available when Utilities launch.");
       });
     },
+    funding: function () { return Promise.resolve(null); },
     transfer: function () {
       return wait(700).then(function () {
         throw UtilityError(CODES.PAYMENTS_UNAVAILABLE, "Moving money to your Utility wallet will be available when Utilities launch.");
@@ -258,7 +259,8 @@
 
       transaction: function (ref) { return api().transaction(ref); },
       wallet: function () { return api().wallet().catch(wrapErr); },
-      walletAccount: function () { return api().walletAccount().catch(wrapErr); },
+      fund: function (amount) { return api().fund(amount).catch(wrapErr); },
+      funding: function (ref) { return api().funding(ref).catch(wrapErr); },
       transfer: function (amount, requestId) { return api().transfer(amount, requestId).catch(wrapErr); }
     };
   }
@@ -339,8 +341,13 @@
 
       /** The customer's Utility wallet (balance, account number, recent moves). */
       wallet: function () { return adapter.wallet(); },
-      /** Create / fetch the customer's own account number for bank transfers. */
-      walletAccount: function () { return adapter.walletAccount(); },
+      /** Start a top-up: a one-time account number for exactly `amount`. */
+      fund: function (amount) {
+        if (!(amount > 0)) return Promise.reject(UtilityError(CODES.INVALID_REQUEST, "Enter an amount."));
+        return adapter.fund(amount);
+      },
+      /** Follow a top-up until it is paid or expires. */
+      funding: function (ref) { return adapter.funding(ref); },
       /** Move money from Kandy's wallet into the Utility wallet. */
       transfer: function (amount, requestId) {
         if (!(amount > 0)) return Promise.reject(UtilityError(CODES.INVALID_REQUEST, "Enter an amount."));
