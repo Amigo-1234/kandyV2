@@ -675,7 +675,7 @@
     window.clearTimeout(fundTimer);
     var min = wallet && wallet.fundingMin ? wallet.fundingMin : 300;
     var max = wallet && wallet.fundingMax ? wallet.fundingMax : 500000;
-    var fee = wallet && wallet.fundingFee != null ? wallet.fundingFee : 70;
+    var fee = wallet && wallet.fundingFee != null ? wallet.fundingFee : 100;
     var start = need ? Math.max(min, Math.ceil(need / 100) * 100) : "";
     var panel = ui.openSheet({
       title: "Add money",

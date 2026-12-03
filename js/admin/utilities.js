@@ -216,6 +216,7 @@
         stat("Funded by bank transfer", naira(o.bankFunding || 0)) +
         stat("Moved from Kandy's wallet", naira(o.kandyTransfers || 0)) +
         stat("Transfer fees earned", naira(o.transferFees || 0), "good") +
+        stat("Top-up fees earned", naira(o.fundingMargin || 0), "good") +
       "</div>" +
       '<p class="fin__asof">The provider wallet below must always hold at least what customers hold. ' +
         "Money moved from Kandy's wallet is not in the provider wallet until you top it up.</p>" +
