@@ -144,4 +144,17 @@
       backend: false
     }
   };
+
+  /* Local testing only: on this computer (localhost / 127.0.0.1) the backend
+     can be switched on without editing this file, by running in the browser
+     console:  localStorage.setItem("kt.utilitiesBackend", "1")  then reloading.
+     Remove it with localStorage.removeItem("kt.utilitiesBackend").
+     Never has any effect on the live or preview websites. */
+  try {
+    var host = window.location.hostname;
+    if ((host === "localhost" || host === "127.0.0.1") &&
+        window.localStorage.getItem("kt.utilitiesBackend") === "1") {
+      KT.config.utilities.backend = true;
+    }
+  } catch (e) { /* storage blocked: keep the default */ }
 })(window.KT || (window.KT = {}));
