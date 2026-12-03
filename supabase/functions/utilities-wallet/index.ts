@@ -1,8 +1,9 @@
 /* ==========================================================================
    utilities-wallet — top up the Utility wallet with a one-time account number
    --------------------------------------------------------------------------
-   POST { action: "fund", amount }
-     → { reference, amount, status, account: { number, name, bank }, expiresAt }
+   POST { action: "fund", amount }          amount = what the wallet should receive
+     → { reference, amount, feeAdded, transfer, status, account: { number, name, bank }, expiresAt }
+   The one-time account asks for `transfer` = amount + Nyra's funding fee (₦70).
    A fresh Nyra one-time (dynamic) account for exactly that amount, valid for
    30 minutes. The customer transfers; the signed Nyra webhook credits the
    wallet (utilities-nyra-webhook → utility_wallet_fund). The browser follows
@@ -57,7 +58,9 @@ Deno.serve(async (req) => {
   const name = String(prof?.display_name || user.user_metadata?.full_name || user.email?.split("@")[0] || "Kandy's customer").trim();
   const phone = localPhone(prof?.phone);
   const made = await nyra.createDynamicAccount({
-    externalRef: opened.reference, amount: opened.amount, expiresIn: EXPIRES_IN, name,
+    /* The customer sends amount + funding fee; Nyra keeps its fee and the
+       wallet receives exactly `amount` (utility_wallet_fund credits what Nyra settles). */
+    externalRef: opened.reference, amount: opened.transfer ?? opened.amount, expiresIn: EXPIRES_IN, name,
     email: user.email ?? null, phone: phone ? "+234" + phone.slice(1) : null,
   });
   if (!made.ok) {

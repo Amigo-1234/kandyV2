@@ -2279,3 +2279,8 @@
 .ufund__done .btn {
   margin-left: 6px;
 }
+.ufund__split {
+  margin: -8px 0 0;
+  color: var(--ink-3);
+  font-size: 0.85rem;
+}

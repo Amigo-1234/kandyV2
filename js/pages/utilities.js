@@ -675,18 +675,20 @@
     window.clearTimeout(fundTimer);
     var min = wallet && wallet.fundingMin ? wallet.fundingMin : 300;
     var max = wallet && wallet.fundingMax ? wallet.fundingMax : 500000;
+    var fee = wallet && wallet.fundingFee != null ? wallet.fundingFee : 70;
     var start = need ? Math.max(min, Math.ceil(need / 100) * 100) : "";
     var panel = ui.openSheet({
       title: "Add money",
       onClose: function () { window.clearTimeout(fundTimer); },
       body: '<div class="ufund">' +
         (need ? '<p class="ufund__need">You need ' + KT.naira(need) + " more for this purchase.</p>" : "") +
-        '<p class="ufund__lead">Choose an amount. We\'ll give you an account number to transfer it to from your bank app.</p>' +
-        '<label class="field"><span class="field__label">Amount</span>' +
+        '<p class="ufund__lead">Choose how much to add. We\'ll give you an account number to transfer to from your bank app.</p>' +
+        '<label class="field"><span class="field__label">Amount to add to your wallet</span>' +
           '<span class="umove__input"><span aria-hidden="true">₦</span>' +
           '<input class="input" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="1,000" value="' + start + '" data-u-fund-amt></span></label>' +
         '<div class="ufund__chips">' + [1000, 2000, 5000, 10000].map(function (a) {
           return '<button type="button" class="chip" data-u-fund-chip="' + a + '">' + KT.naira(a) + "</button>"; }).join("") + "</div>" +
+        '<div class="umove__calc" aria-live="polite" data-u-fund-calc></div>' +
         '<p class="field__error" data-u-fund-err hidden></p>' +
         (svc.isDemo ? ui.demoNote("Adding money isn't live yet. No account number will be created.") : "") +
         '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-fund-go>Get account number</button>' +
@@ -701,8 +703,13 @@
       var a = amount();
       var e = !a ? "" : a < min ? "The minimum is " + KT.naira(min) + "." : a > max ? "The maximum is " + KT.naira(max) + "." : "";
       err.textContent = e; err.hidden = !e;
+      KT.qs("[data-u-fund-calc]", panel).innerHTML = a && !e ? ui.rows([
+          { label: "Wallet receives", value: KT.naira(a) },
+          { label: "Funding fee", value: "+ " + KT.naira(fee) },
+          { label: "You transfer", value: KT.naira(a + fee), strong: true }
+        ]) : '<p class="umove__hint">A ' + KT.naira(fee) + " funding fee is added to each top-up.</p>";
       go.disabled = !a || !!e;
-      go.textContent = a && !e ? "Get account number for " + KT.naira(a) : "Get account number";
+      go.textContent = a && !e ? "Get account number · " + KT.naira(a + fee) : "Get account number";
     }
     input.addEventListener("input", check);
     KT.qsa("[data-u-fund-chip]", panel).forEach(function (c) {
@@ -727,16 +734,18 @@
   function showFunding(f) {
     window.clearTimeout(fundTimer);
     var acc = f.account || {};
+    var send = f.transfer || f.amount;
     var panel = ui.openSheet({
       title: "Transfer to add money",
       onClose: function () { window.clearTimeout(fundTimer); },
       body: '<div class="ufund">' +
-        '<p class="ufund__lead">Transfer <strong>exactly ' + KT.naira(f.amount) + "</strong> from your bank app to this account. It's for this top-up only.</p>" +
+        '<p class="ufund__lead">Transfer <strong>exactly ' + KT.naira(send) + "</strong> from your bank app to this account. It's for this top-up only.</p>" +
+        (f.feeAdded ? '<p class="ufund__split">' + KT.naira(f.amount) + " to your wallet + " + KT.naira(f.feeAdded) + " funding fee</p>" : "") +
         '<div class="ufund__acct">' +
           "<small>" + ui.esc(acc.bank || "Bank") + "</small>" +
           "<strong>" + ui.esc(acc.number || "") + "</strong>" +
           "<span>" + ui.esc(acc.name || "") + "</span>" +
-          '<div class="ufund__copy">' + copyBtn(acc.number || "", "Copy number") + copyBtn(String(f.amount), "Copy amount") + "</div>" +
+          '<div class="ufund__copy">' + copyBtn(acc.number || "", "Copy number") + copyBtn(String(send), "Copy amount") + "</div>" +
         "</div>" +
         '<div class="ufund__wait" data-u-fund-state aria-live="polite">' + KT.spinner(16) +
           '<span>Waiting for your transfer… <b data-u-fund-left></b></span></div>' +
