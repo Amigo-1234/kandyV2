@@ -7,6 +7,8 @@
 
      ALLOWED   select queries, realtime, sign-in / sign-out, public URLs,
                RPCs in READ_ONLY_RPCS (each declared STABLE in the database)
+     REAL      Utilities only: wallet top-up, move from Kandy's wallet, and
+               purchases (PREVIEW_LIVE_RPCS / PREVIEW_LIVE_FUNCTIONS below)
      BLOCKED   insert / update / upsert / delete, every other RPC (checkout,
                wallet payment, refunds, role changes…), every Edge Function
                (Paystack, wallet funding, staff creation, email), sign-up,
@@ -40,6 +42,19 @@ export const READ_ONLY_RPCS = new Set([
   "utility_public_settings", "my_utility_transactions", "my_utility_wallet", "my_utility_funding", "my_utility_transaction",
   "admin_utility_transactions", "admin_utility_transaction", "admin_utility_overview",
   "admin_utility_settings"
+]);
+
+/* ---- Utilities: REAL on the preview (management decision, 3 Dec 2026) ----
+   So the owner can test Utilities end to end before release, these customer
+   actions pass through on the preview and move real money:
+     • topping up the Utility wallet (one-time Nyra account number)
+     • moving money from Kandy's wallet into the Utility wallet
+     • buying airtime / data / bills from the Utility wallet
+   Everything else stays blocked: food checkout, Kandy's wallet top-ups,
+   admin changes (Go live, fees, refunds), sign-up, profile edits… */
+export const PREVIEW_LIVE_RPCS = new Set(["transfer_to_utility_wallet"]);
+export const PREVIEW_LIVE_FUNCTIONS = new Set([
+  "utilities-catalogue", "utilities-verify", "utilities-purchase", "utilities-wallet"
 ]);
 
 const WRITE_METHODS = new Set(["insert", "update", "upsert", "delete"]);
@@ -118,13 +133,15 @@ function guardStorage(storage) {
 /** Wrap a supabase-js client so the preview cannot write. */
 export function guardClient(client) {
   const functions = {
-    invoke: async (name) => ({ data: null, error: previewError("function " + name) })
+    invoke: async (name, ...args) => PREVIEW_LIVE_FUNCTIONS.has(name)
+      ? client.functions.invoke(name, ...args)
+      : { data: null, error: previewError("function " + name) }
   };
   return new Proxy(client, {
     get(t, prop) {
       if (prop === "from") return (table) => guardTable(t.from(table), table);
       if (prop === "rpc") {
-        return (fn, ...args) => READ_ONLY_RPCS.has(fn) ? t.rpc(fn, ...args) : blockedQuery("rpc " + fn);
+        return (fn, ...args) => READ_ONLY_RPCS.has(fn) || PREVIEW_LIVE_RPCS.has(fn) ? t.rpc(fn, ...args) : blockedQuery("rpc " + fn);
       }
       if (prop === "functions") return functions;
       if (prop === "auth") return guardAuth(t.auth);

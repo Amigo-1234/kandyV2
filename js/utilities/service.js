@@ -363,16 +363,22 @@
   KT.utilities.service = createService(demoAdapter);
 
   /*
-     Switching to live — all three must hold:
-       1. KT.config.utilities.backend is true (migration 0088 deployed),
-       2. this is NOT the preview site (it must never take real payments),
-       3. the server says utilities are live (owner switched them on).
+     Switching to live — both must hold:
+       1. KT.config.utilities.backend is true, OR this is the preview site
+          (Utilities are real there so the owner can test before release),
+       2. the server says utilities are live (owner switched them on).
      Otherwise the page keeps the demo adapter it started with.
   */
   if (typeof document !== "undefined") document.addEventListener("kt:services", /** @param {CustomEvent} e */ function (e) {
     var cfg = KT.config && KT.config.utilities;
-    if (!e.detail || !e.detail.ok || !cfg || !cfg.backend) return;
-    if (KT.env && KT.env.preview) return;
+    /* The preview runs Utilities for real so the owner can test them before
+       release; its guard lets only the Utilities calls through. */
+    /* Only the real preview site (its hostname, or the preview build's
+       KT_FORCE_PREVIEW) — NOT the localStorage switch, which anyone could
+       set on the live site. */
+    var preview = !!(KT.env && KT.env.preview) &&
+      (/^preview\./i.test(window.location.hostname) || /** @type {any} */ (window).KT_FORCE_PREVIEW === true);
+    if (!e.detail || !e.detail.ok || !cfg || !(cfg.backend || preview)) return;
     if (!KT.services || !KT.services.utilities) return;
     KT.services.utilities.publicSettings().then(function (settings) {
       if (!settings || !settings.live) return;

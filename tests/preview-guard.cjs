@@ -21,7 +21,7 @@ function lastDefinition(fn, migrations) {
 }
 
 (async () => {
-  const { READ_ONLY_RPCS, guardClient } = await import(path.resolve('js/services/preview-guard.js'));
+  const { READ_ONLY_RPCS, PREVIEW_LIVE_RPCS, PREVIEW_LIVE_FUNCTIONS, guardClient } = await import(path.resolve('js/services/preview-guard.js'));
 
   const migrations = fs.readdirSync('supabase/migrations').sort()
     .map(f => fs.readFileSync(path.join('supabase/migrations', f), 'utf8'));
@@ -96,8 +96,23 @@ function lastDefinition(fn, migrations) {
   eq(g.storage.from('menu').getPublicUrl('a.jpg').data.publicUrl, 'https://x/a.jpg', 'public url allowed');
   eq(g.channel('c').name, 'c', 'realtime passes through');
 
+  // Utilities are real on the preview (owner testing), nothing else is
+  for (const f of ['utilities-wallet', 'utilities-purchase', 'utilities-catalogue', 'utilities-verify']) {
+    ok(!(await g.functions.invoke(f, { body: {} })).error, f + ' passes through on preview');
+  }
+  for (const f of ['utilities-admin', 'wallet-fund-initialize', 'paystack-initialize', 'admin-create-staff', 'admin-delete-customer', 'push-send']) {
+    eq((await g.functions.invoke(f, {})).error.code, 'PREVIEW_READ_ONLY', f + ' still blocked on preview');
+  }
+  ok(!(await g.rpc('transfer_to_utility_wallet', {})).error, 'move to Utility wallet passes through on preview');
+  for (const r of ['pay_order_from_wallet', 'admin_utility_set_live', 'admin_utility_save', 'admin_adjust_wallet', 'create_checkout_order']) {
+    eq((await g.rpc(r, {})).error.code, 'PREVIEW_READ_ONLY', r + ' still blocked on preview');
+  }
+  eq([...PREVIEW_LIVE_RPCS].sort().join(), 'transfer_to_utility_wallet', 'only one writing RPC is allowed');
+  eq([...PREVIEW_LIVE_FUNCTIONS].sort().join(), 'utilities-catalogue,utilities-purchase,utilities-verify,utilities-wallet', 'only Utilities functions are allowed');
+
   const writes = calls.filter(c => ['insert', 'update', 'upsert', 'delete', 'fn', 'signUp', 'updateUser', 'reset', 'upload'].includes(c[0])
-    || (c[0] === 'rpc' && !READ_ONLY_RPCS.has(c[1])));
+    || (c[0] === 'rpc' && !READ_ONLY_RPCS.has(c[1])))
+    .filter(c => !(c[0] === 'fn' && PREVIEW_LIVE_FUNCTIONS.has(c[1])) && !(c[0] === 'rpc' && PREVIEW_LIVE_RPCS.has(c[1])));
   eq(writes.length, 0, 'no write reached the client: ' + JSON.stringify(writes));
 
   console.log('preview-guard: ' + n + ' checks passed');
