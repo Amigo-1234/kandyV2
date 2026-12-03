@@ -209,6 +209,14 @@
       '<h3 class="fin__section">By service</h3><div class="astat__grid">' +
         SERVICES.map(function (s) { return stat(s[1], (o.byService && o.byService[s[0]]) || 0); }).join("") +
       "</div>" +
+      '<h3 class="fin__section">Customers\' Utility wallets</h3><div class="astat__grid">' +
+        stat("Held by customers", naira(o.walletsTotal || 0) + (o.walletsCount ? " · " + o.walletsCount + " people" : "")) +
+        stat("Funded by bank transfer", naira(o.bankFunding || 0)) +
+        stat("Moved from Kandy's wallet", naira(o.kandyTransfers || 0)) +
+        stat("Transfer fees earned", naira(o.transferFees || 0), "good") +
+      "</div>" +
+      '<p class="fin__asof">The provider wallet below must always hold at least what customers hold. ' +
+        "Money moved from Kandy's wallet is not in the provider wallet until you top it up.</p>" +
       '<h3 class="fin__section">Provider wallet</h3>' +
       '<div class="utadm-balance">' +
         (bal && bal.loading ? KT.spinner(16) + " Checking…"

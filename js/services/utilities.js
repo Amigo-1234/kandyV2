@@ -39,9 +39,32 @@ export const utilitiesService = {
     return invoke("utilities-verify", payload);
   },
 
-  /** Opens a server-priced purchase; returns { reference, checkoutUrl, amount, fee, total }. */
+  /** Opens a server-priced purchase paid from the Utility wallet; returns { reference, paidWith, balance, amount, fee, total }. */
   async purchase(payload) {
     return invoke("utilities-purchase", payload);
+  },
+
+  /** { balance, status, account|null, kandyBalance, transferFee, transferMin, live, recent[] } */
+  async wallet() {
+    const { data, error } = await supabase.rpc("my_utility_wallet");
+    if (error) throw error;
+    return data;
+  },
+
+  /** The customer's own Nyra account number for funding (created once). */
+  async walletAccount() {
+    return invoke("utilities-wallet", { action: "account" });
+  },
+
+  /** Move money from Kandy's wallet. requestId makes a retry/double tap harmless. */
+  async transfer(amount, requestId) {
+    const { data, error } = await supabase.rpc("transfer_to_utility_wallet", { p_amount: amount, p_request_id: requestId });
+    if (error) {
+      const e = /** @type {Error & { code?: string }} */ (new Error(String(error.message || "Transfer failed")));
+      e.code = /not live/i.test(error.message || "") ? "PAYMENTS_UNAVAILABLE" : "INVALID_REQUEST";
+      throw e;
+    }
+    return data;
   },
 
   async history(service) {

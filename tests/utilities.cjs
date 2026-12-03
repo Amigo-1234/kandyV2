@@ -124,7 +124,7 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
     variations: async (service, provider) => { calls.push(['var', service, provider]);
       return provider === 'mtn' ? [{ code: 'mtn-1gb', name: 'MTN 1GB 7 Days', price: 500, category: 'weekly', volume: '1GB', validity: '7 Days' }] : []; },
     verify: async () => ({ status: 'verified', customer: { name: 'JOHN DOE' } }),
-    purchase: async (body) => { calls.push(['purchase', body]); return { reference: 'KTU-ABCDEF0123456789AB', checkoutUrl: 'https://checkout.paystack.com/x', total: body.amount + 100 }; },
+    purchase: async (body) => { calls.push(['purchase', body]); return { reference: 'KTU-ABCDEF0123456789AB', paidWith: 'wallet', balance: 0, total: body.amount + 100 }; },
     history: async () => [{ id: 'KTU-ABCDEF0123456789AB', service: 'electricity', provider: 'bedc', account: '45123345678', total: 5100, status: 'successful', createdAt: '2026-12-02T10:00:00Z', token: '1234' }],
     transaction: async () => null
   } };
@@ -142,10 +142,10 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
   eq(dcat.plans.glo.length, 0, 'empty network ok');
   eq((await live.catalogue('electricity')).limits.min, 1000, 'limits from server');
   const pr = await live.purchase({ service: 'data', provider: 'mtn', account: '08031234567', amount: 500, planId: 'mtn-1gb' });
-  eq(pr.redirect, 'https://checkout.paystack.com/x', 'purchase returns Paystack redirect');
+  ok(pr.status === 'paid' && pr.reference === 'KTU-ABCDEF0123456789AB' && !pr.redirect, 'purchase is paid from the Utility wallet (no Paystack redirect)');
   const sent = calls.find(c => c[0] === 'purchase')[1];
   eq(sent.variationCode, 'mtn-1gb', 'sends the plan CODE');
-  ok(sent.callbackUrl.startsWith('https://kandystreats.com.ng/pages/utilities.html?paid=1'), 'returns to our receipt');
+  ok(!('callbackUrl' in sent) && !('payWith' in sent), 'no Paystack fields sent');
   eq((await live.verifyCustomer({ service: 'electricity' })).customer.name, 'JOHN DOE', 'verify maps');
   eq((await live.history())[0].token, '1234', 'history maps');
 

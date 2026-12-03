@@ -443,6 +443,9 @@ verify_jwt = true
 [functions.utilities-purchase]
 verify_jwt = true
 
+[functions.utilities-wallet]
+verify_jwt = true
+
 [functions.utilities-admin]
 verify_jwt = true
 

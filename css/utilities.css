@@ -2087,3 +2087,157 @@
     transition: none;
   }
 }
+
+/* ---- Utility wallet ------------------------------------------------------ */
+.uwallet {
+  display: grid;
+  gap: 14px;
+}
+.uwallet__top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.uwallet__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--kt-pink-50);
+  color: var(--kt-pink);
+}
+.uwallet__bal {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.uwallet__bal small {
+  color: var(--ink-3);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.uwallet__bal strong {
+  font-size: clamp(1.5rem, 4vw, 1.9rem);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.uwallet__acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.uwallet__acts .btn {
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.uwallet__acts > :only-child {
+  grid-column: 1 / -1;
+}
+.uwallet__note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 0.82rem;
+}
+@media (max-width: 460px) {
+  .uwallet__acts { grid-template-columns: 1fr; }
+}
+
+/* Add money */
+.ufund {
+  display: grid;
+  gap: 14px;
+}
+.ufund__lead,
+.ufund__need {
+  margin: 0;
+  color: var(--ink-2);
+}
+.ufund__need {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--kt-pink-50);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ufund__acct {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 20px 16px;
+  border-radius: var(--r-lg);
+  background: var(--kt-plum);
+  color: #fff;
+  text-align: center;
+}
+.ufund__acct small {
+  opacity: 0.8;
+  font-weight: 600;
+}
+.ufund__acct strong {
+  font-size: clamp(1.6rem, 7vw, 2rem);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+.ufund__acct span {
+  opacity: 0.85;
+  font-size: 0.9rem;
+  margin-bottom: 8px;
+}
+.ufund__tips {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 0.88rem;
+}
+.ufund__tips li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.ufund__tips svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--kt-pink);
+}
+
+/* Move from Kandy's wallet */
+.umove {
+  display: grid;
+  gap: 14px;
+}
+.umove__from {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+}
+.umove__input {
+  position: relative;
+  display: block;
+}
+.umove__input > span {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  font-weight: 600;
+}
+.umove__input .input {
+  padding-left: 32px;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.umove__hint {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 0.85rem;
+}

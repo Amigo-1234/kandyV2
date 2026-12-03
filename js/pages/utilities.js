@@ -116,11 +116,12 @@
               ? "Airtime, data, power, TV and internet — and turn spare airtime into cash. Right next to your favourite meals."
               : "Airtime, data, electricity, TV and internet — right next to your favourite meals.") + "</p>" +
           "</div>" +
-          '<span class="uhero__pill">' + KT.icon("sparkle", 15) + "Preview · payments launch soon</span>" +
+          (svc.isDemo ? '<span class="uhero__pill">' + KT.icon("sparkle", 15) + "Preview · payments launch soon</span>" : "") +
         "</section>" +
 
         '<div class="uhome__grid">' +
           '<div class="uhome__main">' +
+            '<section class="ucard uwallet" aria-labelledby="u-wallet-title" data-u-wallet>' + walletCardHTML() + "</section>" +
             /* Airtime to cash gets its own banner when it is switched on
                (see OFF in js/utilities/flows.js). */
             (cashOn ? '<button type="button" class="ufeature" data-u-tile="airtimeCash">' +
@@ -156,14 +157,14 @@
           "</div>" +
 
           '<aside class="uhome__side">' +
-            '<section class="ucard uinfo" aria-labelledby="u-info-title">' +
+            (!svc.isDemo ? "" : '<section class="ucard uinfo" aria-labelledby="u-info-title">' +
               '<h2 id="u-info-title">' + KT.icon("info", 18) + "About this preview</h2>" +
               "<ul>" +
                 "<li>" + KT.icon("check", 15) + "<span>Explore every screen — " + (cashOn ? "airtime to cash, " : "") + "airtime, data, power, TV and internet.</span></li>" +
                 "<li>" + KT.icon("check", 15) + "<span>Plans" + (cashOn ? ", packages and rates" : " and packages") + " marked <strong>Sample</strong> are illustrations, not live prices.</span></li>" +
                 "<li>" + KT.icon("check", 15) + "<span>No payment is taken and nothing is sent to a provider yet.</span></li>" +
               "</ul>" +
-            "</section>" +
+            "</section>") +
             '<div data-u-basket></div>' +
           "</aside>" +
         "</div>" +
@@ -171,6 +172,7 @@
 
     paintHistory();
     paintBasket();
+    loadWallet();
     scrollTop();
     if (homeVisited) focusHeading();
     homeVisited = true;
@@ -614,6 +616,164 @@
     focusHeading();
   }
 
+  /* ======================================================================
+     Utility wallet — the only way to pay for utilities
+     ====================================================================== */
+
+  var wallet = null;            // last my_utility_wallet() result
+  var walletErr = false;
+
+  function walletCardHTML() {
+    if (!signedIn()) {
+      return '<div class="uwallet__top"><span class="uwallet__icon">' + KT.icon("wallet", 22) + "</span>" +
+        '<div class="uwallet__bal"><small id="u-wallet-title">Utility wallet</small><strong>Sign in to see your balance</strong></div></div>' +
+        '<div class="uwallet__acts"><a class="btn btn--primary" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in</a></div>';
+    }
+    var bal = wallet ? KT.naira(wallet.balance) : walletErr ? "—" : "…";
+    return '<div class="uwallet__top"><span class="uwallet__icon">' + KT.icon("wallet", 22) + "</span>" +
+        '<div class="uwallet__bal"><small id="u-wallet-title">Utility wallet</small>' +
+          '<strong data-u-wbal aria-live="polite">' + bal + "</strong></div>" +
+        (walletErr ? '<button type="button" class="btn btn--ghost btn--sm" data-u-wretry>Retry</button>' : "") +
+      "</div>" +
+      '<div class="uwallet__acts">' +
+        '<button type="button" class="btn btn--primary" data-u-addmoney>' + KT.icon("plus", 17) + "Add money</button>" +
+        '<button type="button" class="btn btn--soft" data-u-move>' + KT.icon("swap", 17) + "From Kandy's wallet</button>" +
+      "</div>" +
+      '<p class="uwallet__note">Airtime, data and bills are paid from this balance.</p>';
+  }
+
+  function paintWallet() {
+    var host = KT.qs("[data-u-wallet]", root);
+    if (host) host.innerHTML = walletCardHTML();
+  }
+
+  function loadWallet() {
+    if (!signedIn()) { wallet = null; paintWallet(); return Promise.resolve(null); }
+    walletErr = false;
+    return svc.wallet().then(function (w) { wallet = w; paintWallet(); return w; },
+      function () { walletErr = true; paintWallet(); return null; });
+  }
+
+  function copyBtn(text, label) {
+    return '<button type="button" class="btn btn--soft btn--sm" data-u-sheet-copy="' + ui.esc(text) + '">' + (label || "Copy") + "</button>";
+  }
+  function bindSheetCopy(panel) {
+    KT.qsa("[data-u-sheet-copy]", panel).forEach(function (b) {
+      b.addEventListener("click", function () {
+        var text = b.getAttribute("data-u-sheet-copy");
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { KT.toast("Copied.", "success"); });
+      });
+    });
+  }
+
+  /* Add money: the customer's own account number. Any transfer into it lands
+     in the Utility wallet automatically. */
+  function openAddMoney(need) {
+    var acc = wallet && wallet.account;
+    var body = '<div class="ufund">' +
+      (need ? '<p class="ufund__need">You need ' + KT.naira(need) + " more for this purchase.</p>" : "") +
+      (acc
+        ? '<p class="ufund__lead">Transfer any amount from your bank app to your personal account number. It arrives in your Utility wallet automatically.</p>' +
+          '<div class="ufund__acct">' +
+            '<small>' + ui.esc(acc.bank || "Bank") + "</small>" +
+            '<strong>' + ui.esc(acc.number) + "</strong>" +
+            '<span>' + ui.esc(acc.name || "") + "</span>" +
+            copyBtn(acc.number, "Copy number") +
+          "</div>" +
+          '<ul class="ufund__tips"><li>' + KT.icon("check", 15) + "<span>This number is yours. Use it any time.</span></li>" +
+          "<li>" + KT.icon("check", 15) + "<span>Your balance updates within a minute or two of the transfer.</span></li></ul>"
+        : '<p class="ufund__lead">Get your own account number once. After that, anything you transfer to it goes straight into your Utility wallet.</p>' +
+          (svc.isDemo ? ui.demoNote("Your personal account number will appear here when Utilities launch.") : "") +
+          '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-getacct>Get my account number</button>') +
+      '<button type="button" class="btn btn--ghost btn--block" data-u-sheet-move>' + KT.icon("swap", 17) + "Move from Kandy's wallet instead</button>" +
+    "</div>";
+    var panel = ui.openSheet({ title: "Add money", body: body });
+    bindSheetCopy(panel);
+    var mv = KT.qs("[data-u-sheet-move]", panel);
+    if (mv) mv.addEventListener("click", function () { openMove(need); });
+    var get = /** @type {HTMLButtonElement|null} */ (KT.qs("[data-u-getacct]", panel));
+    if (get) get.addEventListener("click", function () {
+      var done = KT.busy(get, "Creating your account number…");
+      if (!done) return;
+      svc.walletAccount().then(function (a) {
+        wallet = Object.assign({}, wallet || {}, { account: a });
+        done();
+        openAddMoney(need);
+      }, function (e) {
+        done();
+        KT.toast((e && e.message) || "Couldn't create your account number. Please try again.", "error");
+      });
+    });
+  }
+
+  /* Move money from Kandy's wallet. The fee comes out of the amount moved. */
+  function openMove(need) {
+    var fee = wallet && wallet.transferFee != null ? wallet.transferFee : 50;
+    var min = wallet && wallet.transferMin != null ? wallet.transferMin : 100;
+    var kandy = wallet && wallet.kandyBalance;
+    var requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, function (c) {
+          return (Number(c) ^ (Math.random() * 16 >> Number(c) / 4)).toString(16); });
+    var suggest = need ? need + fee : "";
+    var panel = ui.openSheet({
+      title: "Move from Kandy's wallet",
+      body: '<div class="umove">' +
+        '<p class="umove__from">' + KT.icon("wallet", 16) + "Kandy's wallet balance: <strong>" +
+          (kandy == null ? "—" : KT.naira(kandy)) + "</strong></p>" +
+        '<label class="field"><span class="field__label">Amount to move</span>' +
+          '<span class="umove__input"><span aria-hidden="true">₦</span>' +
+          '<input class="input" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="1,000" value="' + suggest + '" data-u-move-amt></span></label>' +
+        '<div class="umove__calc" aria-live="polite" data-u-move-calc></div>' +
+        (svc.isDemo ? ui.demoNote("Moving money isn't live yet. Nothing will be taken from your Kandy's wallet.") : "") +
+        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-move-go disabled>Move money</button>' +
+        '<button type="button" class="btn btn--ghost btn--block" data-u-close-sheet>Cancel</button>' +
+      "</div>"
+    });
+    var input = /** @type {HTMLInputElement} */ (KT.qs("[data-u-move-amt]", panel));
+    var calc = KT.qs("[data-u-move-calc]", panel);
+    var go = /** @type {HTMLButtonElement} */ (KT.qs("[data-u-move-go]", panel));
+    function amount() { return Math.floor(Number(String(input.value).replace(/[^0-9]/g, ""))) || 0; }
+    function update() {
+      var a = amount();
+      var err = !a ? "" : a < min ? "The minimum is " + KT.naira(min) + "."
+        : a <= fee ? "The amount must be more than the " + KT.naira(fee) + " fee."
+        : kandy != null && a > kandy ? "That's more than your Kandy's wallet balance."
+        : "";
+      calc.innerHTML = a ? ui.rows([
+          { label: "You move", value: KT.naira(a) },
+          { label: "Transfer fee", value: "− " + KT.naira(fee) },
+          { label: "Utility wallet receives", value: a > fee ? KT.naira(a - fee) : "—", strong: true }
+        ]) + (err ? '<p class="field__error" role="alert">' + err + "</p>" : "")
+        : '<p class="umove__hint">A ' + KT.naira(fee) + " fee is taken from the amount you move.</p>";
+      go.disabled = !a || !!err;
+      go.textContent = a && !err ? "Move " + KT.naira(a) : "Move money";
+    }
+    input.addEventListener("input", update);
+    update();
+    setTimeout(function () { input.focus(); }, 60);
+    go.addEventListener("click", function () {
+      var done = KT.busy(go, "Moving…");
+      if (!done) return;
+      svc.transfer(amount(), requestId).then(function (r) {
+        done();
+        if (r && r.status === "insufficient_funds") {
+          KT.toast("Your Kandy's wallet balance isn't enough.", "error");
+          return;
+        }
+        if (r && r.status === "wallet_frozen") {
+          KT.toast("Your Kandy's wallet is unavailable. Please contact support.", "error");
+          return;
+        }
+        ui.closeSheet();
+        KT.toast(KT.naira(r && r.received != null ? r.received : amount() - fee) + " added to your Utility wallet.", "success");
+        loadWallet();
+      }, function (e) {
+        done();
+        KT.toast((e && e.message) || "Couldn't move the money. Please try again.", "error");
+      });
+    });
+  }
+
   /* ---- Payment confirmation sheet -------------------------------------- */
 
   function openPayment(flow) {
@@ -642,89 +802,63 @@
         '<div class="upay__amount"><small>' + (fee ? "Total (incl. " + KT.naira(fee) + " fee)" : "Amount") + "</small><strong>" + KT.naira(payTotal) + "</strong>" +
           "<span>" + KT.icon(flow.icon, 15) + ui.esc(flow.short + " · " + flow.recipient(st.values, cat)) + "</span></div>" +
         '<p class="field__label">Pay with</p>' +
-        '<div class="upay__methods" role="radiogroup" aria-label="Payment method">' +
-          '<button type="button" role="radio" aria-checked="true" class="upay__method is-on" data-u-method="paystack">' +
-            '<span class="upay__micon">' + KT.icon("lock", 18) + "</span>" +
-            '<span class="upay__mtext"><strong>Card, bank transfer or USSD</strong><small>' + (svc.isDemo ? "Secure checkout" : "Secure checkout by Paystack") + "</small></span>" +
-            '<span class="upkg__radio" aria-hidden="true"></span>' +
-          "</button>" +
-          '<button type="button" role="radio" aria-checked="false" class="upay__method" data-u-method="wallet" disabled>' +
+        '<div class="upay__methods">' +
+          '<div class="upay__method is-on">' +
             '<span class="upay__micon">' + KT.icon("wallet", 18) + "</span>" +
-            '<span class="upay__mtext"><strong>Kandy\'s wallet</strong><small data-u-wallet-note>Checking your balance…</small></span>' +
-            '<span class="upkg__radio" aria-hidden="true"></span>' +
-          "</button>" +
+            '<span class="upay__mtext"><strong>Utility wallet</strong><small data-u-wallet-note>Checking your balance…</small></span>' +
+          "</div>" +
         "</div>" +
-        '<p class="upay__topup" data-u-topup hidden><a href="' + KT.url("pages/account.html#wallet") + '">Top up your wallet</a> to pay from your balance.</p>' +
         (svc.isDemo ? ui.demoNote("Utility payments aren't live yet. Confirming will not charge you or contact any provider.") : "") +
-        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-confirm>' +
-          (svc.isDemo ? "Confirm payment · " : "Continue to pay · ") + KT.naira(payTotal) + "</button>" +
+        '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-confirm disabled>Pay ' + KT.naira(payTotal) + "</button>" +
         '<button type="button" class="btn btn--ghost btn--block" data-u-close-sheet>Cancel</button>' +
       "</div>"
     });
     var btn = /** @type {HTMLButtonElement} */ (KT.qs("[data-u-confirm]", panel));
-    var payWith = "paystack";
+    var short = 0;                 // how much more the customer needs, if any
 
-    /* Kandy's wallet: offered when the balance covers the whole total. The
-       server re-checks the balance under a lock, so this is only a hint. */
+    /* The balance decides the button: Pay, or Add money for the shortfall.
+       The server re-checks the balance under a lock, so this is only a hint. */
     if (!sell) {
-      var wBtn = /** @type {HTMLButtonElement|null} */ (KT.qs('[data-u-method="wallet"]', panel));
       var wNote = KT.qs("[data-u-wallet-note]", panel);
-      var setMethod = function (m) {
-        payWith = m;
-        KT.qsa("[data-u-method]", panel).forEach(function (b) {
-          var on = b.getAttribute("data-u-method") === m;
-          b.classList.toggle("is-on", on);
-          b.setAttribute("aria-checked", on ? "true" : "false");
-        });
-        if (!btn.disabled) btn.textContent = m === "wallet"
-          ? "Pay " + KT.naira(payTotal) + " from wallet"
-          : (svc.isDemo ? "Confirm payment · " : "Continue to pay · ") + KT.naira(payTotal);
-      };
-      KT.qsa("[data-u-method]", panel).forEach(function (b) {
-        b.addEventListener("click", function () { if (!b.disabled) setMethod(b.getAttribute("data-u-method")); });
-      });
-      var wallet = KT.services && KT.services.wallet;
-      (wallet ? wallet.get() : Promise.reject(null)).then(function (w) {
-        if (!wBtn || !wNote) return;
-        var bal = Number(w && w.availableBalance) || 0;
-        if (w && w.status === "frozen") {
-          wNote.textContent = "Unavailable — contact support";
-        } else if (bal >= payTotal) {
-          wNote.textContent = "Balance " + KT.naira(bal) + " · paid instantly";
-          wBtn.disabled = false;
-        } else {
-          wNote.textContent = "Balance " + KT.naira(bal) + " · not enough";
-          var top = KT.qs("[data-u-topup]", panel);
-          if (top) top.hidden = false;
+      loadWallet().then(function (w) {
+        if (!w) {
+          if (wNote) wNote.textContent = "Couldn't load your balance";
+          return;
         }
-      }, function () {
-        if (wNote) wNote.textContent = "Couldn't load your balance";
+        var bal = Number(w.balance) || 0;
+        if (w.status === "frozen") {
+          wNote.textContent = "Unavailable — contact support";
+          return;
+        }
+        if (svc.isDemo || bal >= payTotal) {
+          wNote.textContent = "Balance " + KT.naira(bal) + (svc.isDemo ? "" : " · paid instantly");
+          btn.disabled = false;
+        } else {
+          short = payTotal - bal;
+          wNote.textContent = "Balance " + KT.naira(bal) + " · " + KT.naira(short) + " short";
+          btn.disabled = false;
+          btn.textContent = "Add money to continue";
+        }
       });
     }
 
     /* The PIN is never needed beyond this point; nothing in Phase 1 uses it. */
     btn.addEventListener("click", function () {
+      if (short > 0) { openAddMoney(short); return; }
       var done = KT.busy(btn, "Processing…");
       if (!done) return;
       var verifySec = flow.sections.filter(function (x) { return x.verify; })[0];
       var verified = verifySec && st.verify[verifySec.id];
       var req = Object.assign(flow.request(st.values, cat), {
         clientRef: st.ref || svc.newRef(),
-        customerName: verified && verified.customer ? verified.customer.name : null,
-        payWith: payWith
+        customerName: verified && verified.customer ? verified.customer.name : null
       });
       var redirecting = false;
       svc.purchase(req).then(function (r) {
-        if (r && r.redirect) {
-          /* Live: hand over to Paystack. We come back to ?paid=1&reference=… */
-          redirecting = true;
-          btn.textContent = "Opening secure checkout…";
-          window.location.assign(r.redirect);
-          return;
-        }
         if (r && r.status === "paid" && r.reference) {
-          /* Paid from the wallet: the receipt follows delivery live. */
+          /* Paid from the Utility wallet: the receipt follows delivery live. */
           redirecting = true;
+          if (wallet && r.balance != null) wallet.balance = r.balance;
           done();
           ui.closeSheet();
           go("receipt/" + r.reference);
@@ -796,7 +930,7 @@
         '<div class="uflow__narrow">' +
           ui.statusView(status, {
             body: t.paidWith === "wallet" && status === "reversed"
-              ? "We couldn't complete this purchase, so your " + KT.naira(t.total) + " has been returned to your Kandy's wallet."
+              ? "We couldn't complete this purchase, so your " + KT.naira(t.total) + " has been returned to your Utility wallet."
               : null,
             detail: token + '<div class="ustatus__detail"><p class="ustatus__label">' + ui.esc(flow.short) + " · " + ui.esc(t.id) + "</p>" +
               ui.rows([
@@ -806,7 +940,7 @@
                 { label: "Amount", value: KT.naira(t.amount) },
                 t.fee ? { label: "Service fee", value: KT.naira(t.fee) } : null,
                 { label: "Total paid", value: KT.naira(t.total), strong: true },
-                t.paidWith ? { label: "Paid with", value: t.paidWith === "wallet" ? "Kandy's wallet" : "Card / transfer (Paystack)" } : null
+                t.paidWith ? { label: "Paid with", value: t.paidWith === "wallet" ? "Utility wallet" : "Card / transfer (Paystack)" } : null
               ].filter(Boolean)) + "</div>",
             actions: '<a class="btn btn--primary btn--block" href="#">Back to Utilities</a>' +
               (flows[t.service] ? '<a class="btn btn--ghost btn--block" href="#' + t.service + '">Buy again</a>' : "")
@@ -877,6 +1011,9 @@
         return;
       }
       if (t.closest("[data-u-hretry]")) return loadHistory();
+      if (t.closest("[data-u-addmoney]")) return openAddMoney(0);
+      if (t.closest("[data-u-move]")) return openMove(0);
+      if (t.closest("[data-u-wretry]")) return loadWallet();
       if ((el = t.closest("[data-u-copy]"))) {
         var text = el.getAttribute("data-u-copy");
         if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { KT.toast("Copied.", "success"); });
@@ -1051,7 +1188,7 @@
     /* Auth changes what the history and the review CTA show. */
     function onAuth() {
       var r = parseHash();
-      if (r.view === "home") paintHistory();
+      if (r.view === "home") { paintHistory(); loadWallet(); }
       else if (r.view === "review") renderReview(flows[r.flow]);
       loadProfilePhone();
     }
@@ -1070,6 +1207,7 @@
     document.addEventListener("kt:utilities-mode", function () {
       svc = KT.utilities.service;
       cats = {};
+      wallet = null;
       route();
       loadHistory();
     });

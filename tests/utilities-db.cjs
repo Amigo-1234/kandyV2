@@ -207,71 +207,109 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
     ok(!g.a && !g.b, t + ': no direct table access');
   }
 
-  // ---- Pay from Kandy's wallet (0089) ------------------------------------------------
+  // ---- Utility wallet (0089) -----------------------------------------------------------
   await as(null, '');
-  await q("insert into wallets (user_id, balance) values ($1, 1500), ($2, 5000)", [ALICE, BOB]);
-  const bal = async (u) => (await one('select balance from wallets where user_id = $1', [u])).balance;
+  await q("insert into wallets (user_id, balance) values ($1, 3000), ($2, 5000)", [ALICE, BOB]);
+  const kandy = async (u) => (await one('select balance from wallets where user_id = $1', [u])).balance;
+  const util = async (u) => ((await one('select balance from utility_wallets where user_id = $1', [u])) || { balance: 0 }).balance;
   const payW = (u, ref) => one('select public.utility_pay_from_wallet($1,$2) as r', [u, ref]).then(x => x.r);
   const row = (ref) => one('select status, gateway, paid_at from utility_transactions where reference = $1', [ref]);
+  const RQ1 = '11111111-1111-1111-1111-111111111111';
 
+  // Move from Kandy's wallet: ₦50 fee comes out of the amount
+  await as(ALICE, 'customer');
+  await rejects('select public.transfer_to_utility_wallet(50, $1)', [RQ1], /between/, 'transfer: below minimum refused');
+  let tr = (await one('select public.transfer_to_utility_wallet(1000, $1) as r', [RQ1])).r;
+  eq([tr.status, tr.sent, tr.fee, tr.received], ['ok', 1000, 50, 950], 'transfer: ₦1,000 sent, ₦50 fee, ₦950 received');
+  eq([await kandy(ALICE), await util(ALICE)], [2000, 950], 'transfer: balances moved');
+  tr = (await one('select public.transfer_to_utility_wallet(1000, $1) as r', [RQ1])).r;
+  eq([tr.status, await kandy(ALICE), await util(ALICE)], ['duplicate', 2000, 950], 'transfer: same request twice moves money once');
+  tr = (await one("select public.transfer_to_utility_wallet(9000, gen_random_uuid()) as r")).r;
+  eq([tr.status, await kandy(ALICE)], ['insufficient_funds', 2000], "transfer: can't move more than Kandy's wallet holds");
+  ok((await one("select count(*)::int c from wallet_transactions where reason = 'utility_transfer'")).c === 1, "transfer: one Kandy's wallet debit");
+  const uw = (await one('select public.my_utility_wallet() as r')).r;
+  eq([uw.balance, uw.kandyBalance, uw.transferFee, uw.account], [950, 2000, 50, null], 'my_utility_wallet summary');
+  ok(uw.recent.length === 1 && uw.recent[0].reason === 'kandy_transfer' && uw.recent[0].fee === 50, 'wallet history shows the transfer');
+  await as(null, '');
+  await q('update utility_config set live = false');
+  await as(ALICE, 'customer');
+  await rejects("select public.transfer_to_utility_wallet(500, gen_random_uuid())", [], /not live/, 'transfer: refused while not live');
+  await as(null, '');
+  await q('update utility_config set live = true');
+
+  // Customer account number + bank funding from Nyra
+  const acc = (await one('select public.utility_wallet_account($1) as r', [BOB])).r;
+  ok(/^KTUW[0-9A-F]{20}$/.test(acc.externalRef), 'account: stable external reference');
+  eq((await one('select public.utility_wallet_account($1) as r', [BOB])).r.externalRef, acc.externalRef, 'account: same reference every time');
+  await q("select public.utility_wallet_set_account($1,'9012345678','KANDYS / Bob','Polaris Bank','va_1')", [BOB]);
+  let f = (await one("select public.utility_wallet_fund($1,null,'sess_1',2000,2000,0,'{}'::jsonb) as r", [acc.externalRef])).r;
+  eq([f.status, await util(BOB)], ['ok', 2000], 'funding: bank transfer credited');
+  f = (await one("select public.utility_wallet_fund(null,'9012345678','sess_1',2000,2000,0,'{}'::jsonb) as r")).r;
+  eq([f.status, await util(BOB)], ['duplicate', 2000], 'funding: webhook retry never credits twice');
+  f = (await one("select public.utility_wallet_fund(null,'9012345678','sess_2',1000,980,20,'{}'::jsonb) as r")).r;
+  eq(await util(BOB), 2980, 'funding: credits what reached the float (after any Nyra fee)');
+  f = (await one("select public.utility_wallet_fund('KTUWUNKNOWN000000000000',null,'sess_3',500,500,0,'{}'::jsonb) as r")).r;
+  eq(f.status, 'unknown_account', 'funding: unknown account ignored');
+  ok((await one("select count(*)::int c from notifications where title = 'Utility wallet funded'")).c === 2, 'funding: customer notified');
+
+  // Paying for a purchase
   const big = await open(2000);
   const nf = await payW(ALICE, big.reference);
-  eq([nf.status, nf.deliver], ['insufficient_funds', false], 'wallet: not enough balance is refused');
-  eq(await bal(ALICE), 1500, 'wallet: nothing taken when refused');
-  eq((await row(big.reference)).status, 'payment_failed', 'wallet: refused purchase is closed');
-
-  const w1 = await open(1000);
+  eq([nf.status, nf.deliver, await util(ALICE)], ['insufficient_funds', false, 950], 'pay: not enough balance is refused, nothing taken');
+  eq((await row(big.reference)).status, 'payment_failed', 'pay: refused purchase is closed');
+  const w1 = await open(500);
   await rejects('select public.utility_pay_from_wallet($1,$2)', [BOB, w1.reference], /Unknown utility reference/,
-    "wallet: cannot pay with someone else's purchase");
+    "pay: cannot pay for someone else's purchase");
   const p1 = await payW(ALICE, w1.reference);
-  eq([p1.status, p1.deliver, p1.balance], ['paid', true, 500], 'wallet: paid and debited');
-  eq(await bal(ALICE), 500, 'wallet: balance reduced by the total');
-  eq((await row(w1.reference)).gateway, 'wallet', 'wallet: payment method recorded');
-  const p1b = await payW(ALICE, w1.reference);
-  eq([p1b.deliver, await bal(ALICE)], [false, 500], 'wallet: paying twice never debits twice');
-  ok((await one("select count(*)::int c from wallet_transactions where reference = $1 and reason = 'utility_payment'", ['wallet:' + w1.reference])).c === 1,
-    'wallet: one ledger debit');
+  eq([p1.status, p1.deliver, p1.balance, await util(ALICE)], ['paid', true, 450, 450], 'pay: Utility wallet debited');
+  eq([(await row(w1.reference)).gateway, await kandy(ALICE)], ['wallet', 2000], "pay: Kandy's wallet untouched");
+  eq([(await payW(ALICE, w1.reference)).deliver, await util(ALICE)], [false, 450], 'pay: paying twice never debits twice');
 
-  // Refund is refused until the purchase has definitely failed
+  // Refunds
   let rf = (await one('select public.utility_wallet_refund($1) as r', [w1.reference])).r;
-  eq([rf.changed, await bal(ALICE)], [false, 500], 'wallet: no refund while paid / in flight');
-
+  eq([rf.changed, await util(ALICE)], [false, 450], 'refund: refused while paid / in flight');
   await q("select public.utility_claim($1, 'REQ-W1')", [w1.reference]);
   await q("select public.utility_record($1,'failed','provider',null,null,null,null,null,'400 Insufficient float','{}'::jsonb)", [w1.reference]);
   rf = (await one('select public.utility_wallet_refund($1) as r', [w1.reference])).r;
-  eq([rf.status, rf.changed, await bal(ALICE)], ['refunded', true, 1500], 'wallet: failed purchase refunded to wallet');
+  eq([rf.status, rf.changed, await util(ALICE)], ['refunded', true, 950], 'refund: failed purchase back in Utility wallet');
   rf = (await one('select public.utility_wallet_refund($1) as r', [w1.reference])).r;
-  eq([rf.changed, await bal(ALICE)], [false, 1500], 'wallet: refund happens only once');
-  ok((await one("select count(*)::int c from notifications where message like '%returned to your Kandy''s wallet%'")).c === 1, 'wallet: customer notified of refund');
-
-  // A delivered wallet purchase can never be refunded
-  const w2 = await open(1000);
+  eq([rf.changed, await util(ALICE)], [false, 950], 'refund: only once');
+  const w2 = await open(500);
   await payW(ALICE, w2.reference);
   await q("select public.utility_claim($1, 'REQ-W2')", [w2.reference]);
   await q("select public.utility_record($1,'delivered','provider',null,null,null,null,'NYRA-W2',null,'{}'::jsonb)", [w2.reference]);
   rf = (await one('select public.utility_wallet_refund($1) as r', [w2.reference])).r;
-  eq([rf.status, rf.changed, await bal(ALICE)], ['delivered', false, 500], 'wallet: delivered purchase is never refunded');
-
-  // Paystack purchases can't be pushed through the wallet refund
+  eq([rf.status, await util(ALICE)], ['delivered', 450], 'refund: delivered purchase never refunded');
   const ps = await open(500);
-  await rejects('select public.utility_wallet_refund($1)', [ps.reference], /Not a wallet payment/, 'wallet: Paystack purchases excluded');
+  await rejects('select public.utility_wallet_refund($1)', [ps.reference], /Not a wallet payment/, 'refund: non-wallet purchases excluded');
 
-  // Frozen wallet
-  await q("update wallets set status = 'frozen' where user_id = $1", [BOB]);
+  // Frozen Utility wallet
+  await q("update utility_wallets set status = 'frozen' where user_id = $1", [BOB]);
   const bobRef = (await one(`select public.utility_open($1,'airtime','mtn','08031234567',500) as r`, [BOB])).r.reference;
-  eq((await payW(BOB, bobRef)).status, 'wallet_frozen', 'wallet: frozen wallet refused');
-  eq(await bal(BOB), 5000, 'wallet: frozen wallet untouched');
+  eq([(await payW(BOB, bobRef)).status, await util(BOB)], ['wallet_frozen', 2980], 'pay: frozen wallet refused');
 
-  // Receipt shows the method; the browser still can't call the wallet functions
+  // Ledger always matches balances
+  const drift = await one(`select count(*)::int c from utility_wallets w where w.balance <>
+      coalesce((select sum(case when type='credit' then amount else -amount end) from utility_wallet_ledger l where l.user_id = w.user_id), 0)`);
+  eq(drift.c, 0, 'ledger: every balance equals the sum of its ledger');
+
+  // Receipt + admin overview + grants
   await as(ALICE, 'customer');
   eq((await one('select public.my_utility_transaction($1) as r', [w2.reference])).r.paidWith, 'wallet', 'receipt shows paid with wallet');
+  await as(OWNER, 'owner');
+  const ov2 = (await one('select public.admin_utility_overview(30) as r')).r;
+  eq([ov2.walletsTotal, ov2.transferFees, ov2.bankFunding], [450 + 2980, 50, 2980], 'overview: wallet totals, transfer fees, bank funding');
   await as(null, '');
-  for (const fn of ['utility_pay_from_wallet', 'utility_wallet_refund']) {
+  for (const fn of ['utility_pay_from_wallet', 'utility_wallet_refund', 'utility_wallet_move', 'utility_wallet_fund', 'utility_wallet_account', 'utility_wallet_set_account']) {
     const g = await one(`select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) a,
                                 bool_or(has_function_privilege('anon', p.oid, 'execute')) b,
                                 bool_or(has_function_privilege('service_role', p.oid, 'execute')) s
                            from pg_proc p where proname = $1`, [fn]);
     ok(!g.a && !g.b && g.s, fn + ': service_role only');
+  }
+  for (const t of ['utility_wallets', 'utility_wallet_ledger']) {
+    const g = await one(`select has_table_privilege('authenticated', $1, 'select') a, has_table_privilege('authenticated', $1, 'update') u`, ['public.' + t]);
+    ok(!g.a && !g.u, t + ': no direct table access');
   }
 
   // ---- Housekeeping ------------------------------------------------------------------

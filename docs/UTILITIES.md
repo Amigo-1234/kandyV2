@@ -123,3 +123,29 @@ Internet (Spectranet/Smile) is switched off: Nyra's API doesn't offer it.
 - Cable TV purchases use VTpass "change bouquet" mode; plain renewals
   (renewal amount from verification) can be added later.
 - `email-send` has 3 pre-existing type errors with the newer supabase-js typings.
+
+## Utility wallet (Dec 2026)
+
+Utilities are paid **only** from the customer's Utility wallet. Paystack is no
+longer used for utilities (it stays for food and for Kandy's wallet top-ups).
+
+| Money in | How | Fee |
+|---|---|---|
+| Bank transfer | Customer's own Nyra account number (static collection account, created once from *Add money*; no BVN) | Nyra's one-time account fee, paid by Kandy's. Any per-credit Nyra fee is deducted: the wallet is credited with `amount_settled`. |
+| From Kandy's wallet | `transfer_to_utility_wallet()` | ₦50 taken from the amount moved (`utility_config.transfer_fee`), minimum ₦100 (`transfer_min`) |
+
+Money out: `utility_pay_from_wallet()` debits the wallet and marks the purchase
+paid in one transaction; a failed purchase is refunded to the Utility wallet by
+`utility_wallet_refund()` (exactly once).
+
+**Float rule:** the Nyra float must always cover *Held by customers* (Admin →
+Utilities → Overview). Bank transfers land in the float directly. Money moved
+from Kandy's wallet does **not**: that money is in the bank (Paystack
+settlement), so top up the Nyra float to match.
+
+**Nyra webhook:** subscribe `managed_wallet.temporary_account_funded` on the
+same endpoint (`utilities-nyra-webhook`). Each pay-in is credited once per Nyra
+`sessionId` and double-checked against Nyra's status endpoint.
+
+Deploy order: migration `20261203000089_utility_wallet_payments.sql` first, then
+`supabase functions deploy utilities-wallet utilities-purchase utilities-admin utilities-requery utilities-nyra-webhook paystack-webhook`.

@@ -144,6 +144,24 @@
 
     history: function () {
       return wait(450).then(function () { return []; });
+    },
+
+    /* The Utility wallet before launch: empty, nothing can move. */
+    wallet: function () {
+      return wait(300).then(function () {
+        return { demo: true, balance: 0, status: "active", account: null, kandyBalance: null,
+          transferFee: 50, transferMin: 100, live: false, recent: [] };
+      });
+    },
+    walletAccount: function () {
+      return wait(700).then(function () {
+        throw UtilityError(CODES.PAYMENTS_UNAVAILABLE, "Your personal account number will be available when Utilities launch.");
+      });
+    },
+    transfer: function () {
+      return wait(700).then(function () {
+        throw UtilityError(CODES.PAYMENTS_UNAVAILABLE, "Moving money to your Utility wallet will be available when Utilities launch.");
+      });
     }
   };
 
@@ -219,16 +237,13 @@
       },
 
       purchase: function (req) {
-        var back = window.location.origin + window.location.pathname + "?paid=1";
         return api().purchase({
           service: req.service, provider: req.provider, account: req.account, amount: req.amount,
           variationCode: req.planId || null, meterType: req.meterType || null,
-          phone: req.phone || null, customerName: req.customerName || null, callbackUrl: back,
-          payWith: req.payWith === "wallet" ? "wallet" : "paystack"
+          phone: req.phone || null, customerName: req.customerName || null
         }).then(function (r) {
-          /* Wallet: already paid on the server; go straight to the receipt. */
-          if (r.paidWith === "wallet") return { status: "paid", reference: r.reference, total: r.total };
-          return { status: "redirect", redirect: r.checkoutUrl, reference: r.reference, total: r.total };
+          /* Paid from the Utility wallet on the server: go straight to the receipt. */
+          return { status: "paid", reference: r.reference, total: r.total, balance: r.balance };
         }, wrapErr);
       },
 
@@ -241,7 +256,10 @@
         });
       },
 
-      transaction: function (ref) { return api().transaction(ref); }
+      transaction: function (ref) { return api().transaction(ref); },
+      wallet: function () { return api().wallet().catch(wrapErr); },
+      walletAccount: function () { return api().walletAccount().catch(wrapErr); },
+      transfer: function (amount, requestId) { return api().transfer(amount, requestId).catch(wrapErr); }
     };
   }
 
@@ -317,6 +335,16 @@
       /** @returns {Promise<UtilityTransaction[]>} */
       history: function () {
         return adapter.history();
+      },
+
+      /** The customer's Utility wallet (balance, account number, recent moves). */
+      wallet: function () { return adapter.wallet(); },
+      /** Create / fetch the customer's own account number for bank transfers. */
+      walletAccount: function () { return adapter.walletAccount(); },
+      /** Move money from Kandy's wallet into the Utility wallet. */
+      transfer: function (amount, requestId) {
+        if (!(amount > 0)) return Promise.reject(UtilityError(CODES.INVALID_REQUEST, "Enter an amount."));
+        return adapter.transfer(amount, requestId);
       }
     };
   }
