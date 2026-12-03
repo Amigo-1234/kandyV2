@@ -643,12 +643,18 @@
           "<span>" + KT.icon(flow.icon, 15) + ui.esc(flow.short + " · " + flow.recipient(st.values, cat)) + "</span></div>" +
         '<p class="field__label">Pay with</p>' +
         '<div class="upay__methods" role="radiogroup" aria-label="Payment method">' +
-          '<button type="button" role="radio" aria-checked="true" class="upay__method is-on">' +
+          '<button type="button" role="radio" aria-checked="true" class="upay__method is-on" data-u-method="paystack">' +
             '<span class="upay__micon">' + KT.icon("lock", 18) + "</span>" +
             '<span class="upay__mtext"><strong>Card, bank transfer or USSD</strong><small>' + (svc.isDemo ? "Secure checkout" : "Secure checkout by Paystack") + "</small></span>" +
             '<span class="upkg__radio" aria-hidden="true"></span>' +
           "</button>" +
+          '<button type="button" role="radio" aria-checked="false" class="upay__method" data-u-method="wallet" disabled>' +
+            '<span class="upay__micon">' + KT.icon("wallet", 18) + "</span>" +
+            '<span class="upay__mtext"><strong>Kandy\'s wallet</strong><small data-u-wallet-note>Checking your balance…</small></span>' +
+            '<span class="upkg__radio" aria-hidden="true"></span>' +
+          "</button>" +
         "</div>" +
+        '<p class="upay__topup" data-u-topup hidden><a href="' + KT.url("pages/account.html#wallet") + '">Top up your wallet</a> to pay from your balance.</p>' +
         (svc.isDemo ? ui.demoNote("Utility payments aren't live yet. Confirming will not charge you or contact any provider.") : "") +
         '<button type="button" class="btn btn--primary btn--block btn--lg" data-u-confirm>' +
           (svc.isDemo ? "Confirm payment · " : "Continue to pay · ") + KT.naira(payTotal) + "</button>" +
@@ -656,6 +662,46 @@
       "</div>"
     });
     var btn = /** @type {HTMLButtonElement} */ (KT.qs("[data-u-confirm]", panel));
+    var payWith = "paystack";
+
+    /* Kandy's wallet: offered when the balance covers the whole total. The
+       server re-checks the balance under a lock, so this is only a hint. */
+    if (!sell) {
+      var wBtn = /** @type {HTMLButtonElement|null} */ (KT.qs('[data-u-method="wallet"]', panel));
+      var wNote = KT.qs("[data-u-wallet-note]", panel);
+      var setMethod = function (m) {
+        payWith = m;
+        KT.qsa("[data-u-method]", panel).forEach(function (b) {
+          var on = b.getAttribute("data-u-method") === m;
+          b.classList.toggle("is-on", on);
+          b.setAttribute("aria-checked", on ? "true" : "false");
+        });
+        if (!btn.disabled) btn.textContent = m === "wallet"
+          ? "Pay " + KT.naira(payTotal) + " from wallet"
+          : (svc.isDemo ? "Confirm payment · " : "Continue to pay · ") + KT.naira(payTotal);
+      };
+      KT.qsa("[data-u-method]", panel).forEach(function (b) {
+        b.addEventListener("click", function () { if (!b.disabled) setMethod(b.getAttribute("data-u-method")); });
+      });
+      var wallet = KT.services && KT.services.wallet;
+      (wallet ? wallet.get() : Promise.reject(null)).then(function (w) {
+        if (!wBtn || !wNote) return;
+        var bal = Number(w && w.availableBalance) || 0;
+        if (w && w.status === "frozen") {
+          wNote.textContent = "Unavailable — contact support";
+        } else if (bal >= payTotal) {
+          wNote.textContent = "Balance " + KT.naira(bal) + " · paid instantly";
+          wBtn.disabled = false;
+        } else {
+          wNote.textContent = "Balance " + KT.naira(bal) + " · not enough";
+          var top = KT.qs("[data-u-topup]", panel);
+          if (top) top.hidden = false;
+        }
+      }, function () {
+        if (wNote) wNote.textContent = "Couldn't load your balance";
+      });
+    }
+
     /* The PIN is never needed beyond this point; nothing in Phase 1 uses it. */
     btn.addEventListener("click", function () {
       var done = KT.busy(btn, "Processing…");
@@ -664,7 +710,8 @@
       var verified = verifySec && st.verify[verifySec.id];
       var req = Object.assign(flow.request(st.values, cat), {
         clientRef: st.ref || svc.newRef(),
-        customerName: verified && verified.customer ? verified.customer.name : null
+        customerName: verified && verified.customer ? verified.customer.name : null,
+        payWith: payWith
       });
       var redirecting = false;
       svc.purchase(req).then(function (r) {
@@ -673,6 +720,14 @@
           redirecting = true;
           btn.textContent = "Opening secure checkout…";
           window.location.assign(r.redirect);
+          return;
+        }
+        if (r && r.status === "paid" && r.reference) {
+          /* Paid from the wallet: the receipt follows delivery live. */
+          redirecting = true;
+          done();
+          ui.closeSheet();
+          go("receipt/" + r.reference);
           return;
         }
         st.outcome = { status: "pending" };
@@ -740,6 +795,9 @@
       '<div class="uflow u-enter">' +
         '<div class="uflow__narrow">' +
           ui.statusView(status, {
+            body: t.paidWith === "wallet" && status === "reversed"
+              ? "We couldn't complete this purchase, so your " + KT.naira(t.total) + " has been returned to your Kandy's wallet."
+              : null,
             detail: token + '<div class="ustatus__detail"><p class="ustatus__label">' + ui.esc(flow.short) + " · " + ui.esc(t.id) + "</p>" +
               ui.rows([
                 { label: "Account", value: t.account },
@@ -747,7 +805,8 @@
                 t.product ? { label: "Product", value: t.product } : null,
                 { label: "Amount", value: KT.naira(t.amount) },
                 t.fee ? { label: "Service fee", value: KT.naira(t.fee) } : null,
-                { label: "Total paid", value: KT.naira(t.total), strong: true }
+                { label: "Total paid", value: KT.naira(t.total), strong: true },
+                t.paidWith ? { label: "Paid with", value: t.paidWith === "wallet" ? "Kandy's wallet" : "Card / transfer (Paystack)" } : null
               ].filter(Boolean)) + "</div>",
             actions: '<a class="btn btn--primary btn--block" href="#">Back to Utilities</a>' +
               (flows[t.service] ? '<a class="btn btn--ghost btn--block" href="#' + t.service + '">Buy again</a>' : "")

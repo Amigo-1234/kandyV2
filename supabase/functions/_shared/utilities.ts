@@ -100,8 +100,15 @@ export async function recheck(db: SupabaseClient, provider: BillsProvider, row: 
   return out;
 }
 
-/** Full refund through Paystack for a purchase that definitely failed. */
+/** Full refund for a purchase that definitely failed: back to the Kandy's
+ *  wallet if it was paid from the wallet, otherwise through Paystack. */
 export async function refund(db: SupabaseClient, reference: string, source = "system") {
+  const { data: row } = await db.from("utility_transactions").select("gateway").eq("reference", reference).maybeSingle();
+  if (row?.gateway === "wallet") {
+    const { data, error } = await db.rpc("utility_wallet_refund", { p_reference: reference, p_source: source });
+    if (error) throw error;
+    return data;
+  }
   const secret = Deno.env.get("PAYSTACK_SECRET_KEY");
   if (!secret) {
     await db.rpc("utility_refund_update", { p_reference: reference, p_state: "refund_failed", p_source: source,

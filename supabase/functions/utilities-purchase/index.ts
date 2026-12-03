@@ -2,8 +2,9 @@
    utilities-purchase — open a server-priced purchase and start Paystack
    --------------------------------------------------------------------------
    POST { service, provider, account, amount?, variationCode?, meterType?,
-          phone?, customerName?, callbackUrl? }
-   → { reference, checkoutUrl, amount, fee, total }
+          phone?, customerName?, callbackUrl?, payWith?: "paystack" | "wallet" }
+   → { reference, checkoutUrl, amount, fee, total }            (Paystack)
+   → { reference, paidWith: "wallet", balance, amount, fee, total } (wallet)
 
    PRICE IS DECIDED HERE, NEVER BY THE BROWSER:
    - airtime / electricity: the customer chooses the amount; the database
@@ -19,7 +20,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { json, CORS } from "../_shared/paystack.ts";
 import { Service } from "../_shared/bills.ts";
 import { createProvider } from "../_shared/providers.ts";
-import { cleanAccount, localPhone, safeCallback, serviceClient, startPaystack, SERVICES } from "../_shared/utilities.ts";
+import { cleanAccount, deliver, localPhone, safeCallback, serviceClient, startPaystack, SERVICES } from "../_shared/utilities.ts";
 
 const provider = createProvider();
 
@@ -90,6 +91,29 @@ Deno.serve(async (req) => {
     const unavailable = /not live|not available/i.test(msg);
     return json({ error: msg || "Could not start this purchase.", code: unavailable ? "PAYMENTS_UNAVAILABLE" : "INVALID_REQUEST" },
       unavailable ? 503 : 400);
+  }
+
+  /* Kandy's wallet: debit and mark paid in one database transaction, then
+     deliver in the background. The browser goes straight to the receipt. */
+  if (b.payWith === "wallet") {
+    const { data: paid, error: payErr } = await db.rpc("utility_pay_from_wallet", {
+      p_user_id: auth.user.id, p_reference: opened.reference,
+    });
+    if (payErr) return json({ error: "Could not take payment from your wallet.", code: "INVALID_REQUEST" }, 400);
+    if (paid?.status === "insufficient_funds") {
+      return json({ error: "Your wallet balance is not enough for this purchase.", code: "INSUFFICIENT_FUNDS",
+        balance: paid.balance, required: paid.required }, 402);
+    }
+    if (paid?.status === "wallet_frozen") {
+      return json({ error: "Your wallet is unavailable. Please contact support.", code: "WALLET_UNAVAILABLE" }, 403);
+    }
+    if (paid?.deliver) {
+      const job = deliver(db, provider, opened.reference).catch((e) => console.error("wallet deliver", opened.reference, e));
+      // deno-lint-ignore no-explicit-any
+      const rt = (globalThis as any).EdgeRuntime;
+      if (rt?.waitUntil) rt.waitUntil(job); else await job;
+    }
+    return json({ ...opened, paidWith: "wallet", balance: paid?.balance ?? null });
   }
 
   try {

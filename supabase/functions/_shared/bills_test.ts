@@ -94,11 +94,12 @@ Deno.test("utility settlement: requested_amount only when the extra is Paystack'
 });
 
 /* ---- delivery flow with a fake database ---------------------------------------- */
-function fakeDb(claimRow: any) {
+function fakeDb(claimRow: any, gateway = "paystack") {
   const calls: { fn: string; args: any }[] = [];
   let claimed = false;
   return {
     calls,
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { gateway }, error: null }) }) }) }),
     rpc(fn: string, args: any) {
       calls.push({ fn, args });
       if (fn === "utility_claim") {
@@ -108,6 +109,7 @@ function fakeDb(claimRow: any) {
       }
       if (fn === "utility_record") return Promise.resolve({ data: { status: args.p_status, refund: args.p_status === "failed", changed: true }, error: null });
       if (fn === "utility_refund_update") return Promise.resolve({ data: { status: args.p_state, changed: true }, error: null });
+      if (fn === "utility_wallet_refund") return Promise.resolve({ data: { status: "refunded", changed: true }, error: null });
       return Promise.resolve({ data: null, error: null });
     },
   } as any;
@@ -151,6 +153,21 @@ Deno.test("deliver: definite failure → refund; pending → no refund", async (
   } finally {
     globalThis.fetch = real;
     if (savedEnv) Deno.env.set("PAYSTACK_SECRET_KEY", savedEnv); else Deno.env.delete("PAYSTACK_SECRET_KEY");
+  }
+});
+
+Deno.test("deliver: failed wallet purchase is refunded to the wallet, never via Paystack", async () => {
+  const real = globalThis.fetch;
+  let paystackCalled = false;
+  globalThis.fetch = (() => { paystackCalled = true; return Promise.resolve(new Response("{}")); }) as typeof fetch;
+  try {
+    const db = fakeDb(ROW, "wallet");
+    await deliver(db, fakeProvider({ state: "failed", code: "016", message: "FAILED", raw: {} }).p, ROW.reference);
+    assertEquals(db.calls.find((c: any) => c.fn === "utility_wallet_refund")?.args.p_reference, ROW.reference);
+    assertEquals(db.calls.some((c: any) => c.fn === "utility_refund_update"), false);
+    assertEquals(paystackCalled, false, "Paystack refund API not called");
+  } finally {
+    globalThis.fetch = real;
   }
 });
 

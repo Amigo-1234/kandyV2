@@ -223,8 +223,11 @@
         return api().purchase({
           service: req.service, provider: req.provider, account: req.account, amount: req.amount,
           variationCode: req.planId || null, meterType: req.meterType || null,
-          phone: req.phone || null, customerName: req.customerName || null, callbackUrl: back
+          phone: req.phone || null, customerName: req.customerName || null, callbackUrl: back,
+          payWith: req.payWith === "wallet" ? "wallet" : "paystack"
         }).then(function (r) {
+          /* Wallet: already paid on the server; go straight to the receipt. */
+          if (r.paidWith === "wallet") return { status: "paid", reference: r.reference, total: r.total };
           return { status: "redirect", redirect: r.checkoutUrl, reference: r.reference, total: r.total };
         }, wrapErr);
       },

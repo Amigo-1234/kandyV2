@@ -1524,6 +1524,27 @@
   color: var(--ink-3);
   font-size: 0.78rem;
 }
+.upay__methods {
+  display: grid;
+  gap: 10px;
+}
+.upay__method:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.upay__method:disabled .upkg__radio {
+  visibility: hidden;
+}
+.upay__topup {
+  margin: -4px 0 0;
+  color: var(--ink-3);
+  font-size: 0.82rem;
+}
+.upay__topup a {
+  color: var(--kt-pink);
+  font-weight: 600;
+  text-decoration: underline;
+}
 
 /* Coming soon */
 .usoon {

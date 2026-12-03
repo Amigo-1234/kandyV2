@@ -41,7 +41,21 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
     create table public.admin_audit_log (id uuid primary key default gen_random_uuid(), actor_id uuid, actor_role text,
       action text, target_table text, target_id text, summary text, detail jsonb, created_at timestamptz default now());
   `);
+  // Kandy's wallet, as it exists in production (columns and constraints).
+  await db.exec(`
+    create table public.wallets (user_id uuid primary key references profiles(id), currency text default 'NGN',
+      balance integer not null default 0 check (balance >= 0), locked_balance integer not null default 0 check (locked_balance >= 0),
+      available_balance integer generated always as (balance - locked_balance) stored,
+      status text not null default 'active' check (status in ('active','frozen')),
+      created_at timestamptz default now(), updated_at timestamptz default now());
+    create table public.wallet_transactions (id uuid primary key default gen_random_uuid(), user_id uuid not null,
+      type text not null check (type in ('credit','debit')),
+      reason text not null constraint wallet_transactions_reason_check check (reason in ('funding','order_payment','refund','adjustment','reward')),
+      amount integer not null check (amount > 0), balance_after integer not null check (balance_after >= 0),
+      reference text unique, order_id uuid, description text not null default '', created_at timestamptz default now());
+  `);
   await db.exec(fs.readFileSync('supabase/migrations/20261202000088_utilities.sql', 'utf8'));
+  await db.exec(fs.readFileSync('supabase/migrations/20261203000089_utility_wallet_payments.sql', 'utf8'));
 
   const ALICE = '00000000-0000-0000-0000-0000000000a1';
   const BOB = '00000000-0000-0000-0000-0000000000b2';
@@ -191,6 +205,73 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   for (const t of ['utility_transactions', 'utility_events', 'utility_settings', 'utility_config']) {
     const g = await one(`select has_table_privilege('authenticated', $1, 'select') a, has_table_privilege('anon', $1, 'select') b`, ['public.' + t]);
     ok(!g.a && !g.b, t + ': no direct table access');
+  }
+
+  // ---- Pay from Kandy's wallet (0089) ------------------------------------------------
+  await as(null, '');
+  await q("insert into wallets (user_id, balance) values ($1, 1500), ($2, 5000)", [ALICE, BOB]);
+  const bal = async (u) => (await one('select balance from wallets where user_id = $1', [u])).balance;
+  const payW = (u, ref) => one('select public.utility_pay_from_wallet($1,$2) as r', [u, ref]).then(x => x.r);
+  const row = (ref) => one('select status, gateway, paid_at from utility_transactions where reference = $1', [ref]);
+
+  const big = await open(2000);
+  const nf = await payW(ALICE, big.reference);
+  eq([nf.status, nf.deliver], ['insufficient_funds', false], 'wallet: not enough balance is refused');
+  eq(await bal(ALICE), 1500, 'wallet: nothing taken when refused');
+  eq((await row(big.reference)).status, 'payment_failed', 'wallet: refused purchase is closed');
+
+  const w1 = await open(1000);
+  await rejects('select public.utility_pay_from_wallet($1,$2)', [BOB, w1.reference], /Unknown utility reference/,
+    "wallet: cannot pay with someone else's purchase");
+  const p1 = await payW(ALICE, w1.reference);
+  eq([p1.status, p1.deliver, p1.balance], ['paid', true, 500], 'wallet: paid and debited');
+  eq(await bal(ALICE), 500, 'wallet: balance reduced by the total');
+  eq((await row(w1.reference)).gateway, 'wallet', 'wallet: payment method recorded');
+  const p1b = await payW(ALICE, w1.reference);
+  eq([p1b.deliver, await bal(ALICE)], [false, 500], 'wallet: paying twice never debits twice');
+  ok((await one("select count(*)::int c from wallet_transactions where reference = $1 and reason = 'utility_payment'", ['wallet:' + w1.reference])).c === 1,
+    'wallet: one ledger debit');
+
+  // Refund is refused until the purchase has definitely failed
+  let rf = (await one('select public.utility_wallet_refund($1) as r', [w1.reference])).r;
+  eq([rf.changed, await bal(ALICE)], [false, 500], 'wallet: no refund while paid / in flight');
+
+  await q("select public.utility_claim($1, 'REQ-W1')", [w1.reference]);
+  await q("select public.utility_record($1,'failed','provider',null,null,null,null,null,'400 Insufficient float','{}'::jsonb)", [w1.reference]);
+  rf = (await one('select public.utility_wallet_refund($1) as r', [w1.reference])).r;
+  eq([rf.status, rf.changed, await bal(ALICE)], ['refunded', true, 1500], 'wallet: failed purchase refunded to wallet');
+  rf = (await one('select public.utility_wallet_refund($1) as r', [w1.reference])).r;
+  eq([rf.changed, await bal(ALICE)], [false, 1500], 'wallet: refund happens only once');
+  ok((await one("select count(*)::int c from notifications where message like '%returned to your Kandy''s wallet%'")).c === 1, 'wallet: customer notified of refund');
+
+  // A delivered wallet purchase can never be refunded
+  const w2 = await open(1000);
+  await payW(ALICE, w2.reference);
+  await q("select public.utility_claim($1, 'REQ-W2')", [w2.reference]);
+  await q("select public.utility_record($1,'delivered','provider',null,null,null,null,'NYRA-W2',null,'{}'::jsonb)", [w2.reference]);
+  rf = (await one('select public.utility_wallet_refund($1) as r', [w2.reference])).r;
+  eq([rf.status, rf.changed, await bal(ALICE)], ['delivered', false, 500], 'wallet: delivered purchase is never refunded');
+
+  // Paystack purchases can't be pushed through the wallet refund
+  const ps = await open(500);
+  await rejects('select public.utility_wallet_refund($1)', [ps.reference], /Not a wallet payment/, 'wallet: Paystack purchases excluded');
+
+  // Frozen wallet
+  await q("update wallets set status = 'frozen' where user_id = $1", [BOB]);
+  const bobRef = (await one(`select public.utility_open($1,'airtime','mtn','08031234567',500) as r`, [BOB])).r.reference;
+  eq((await payW(BOB, bobRef)).status, 'wallet_frozen', 'wallet: frozen wallet refused');
+  eq(await bal(BOB), 5000, 'wallet: frozen wallet untouched');
+
+  // Receipt shows the method; the browser still can't call the wallet functions
+  await as(ALICE, 'customer');
+  eq((await one('select public.my_utility_transaction($1) as r', [w2.reference])).r.paidWith, 'wallet', 'receipt shows paid with wallet');
+  await as(null, '');
+  for (const fn of ['utility_pay_from_wallet', 'utility_wallet_refund']) {
+    const g = await one(`select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) a,
+                                bool_or(has_function_privilege('anon', p.oid, 'execute')) b,
+                                bool_or(has_function_privilege('service_role', p.oid, 'execute')) s
+                           from pg_proc p where proname = $1`, [fn]);
+    ok(!g.a && !g.b && g.s, fn + ': service_role only');
   }
 
   // ---- Housekeeping ------------------------------------------------------------------
