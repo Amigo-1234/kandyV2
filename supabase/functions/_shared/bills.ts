@@ -129,7 +129,7 @@ export function interpretVtpass(body: any): ProviderResult {
 /** "MTN Data 1GB - 7 Days" → category/volume/validity for the plan screen. */
 export function describePlan(name: string): { category: string; volume?: string; validity?: string } {
   const vol = name.match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB)/i);
-  const val = name.match(/(\d+)\s*(day|days|hrs?|hours?|week|weeks|month|months)/i)
+  const val = name.match(/(\d+)\s*-?\s*(day|days|hrs?|hours?|week|weeks|month|months)/i)
     || name.match(/\b(daily|weekly|monthly|night|weekend)\b/i);
   let category = "monthly";
   if (val) {

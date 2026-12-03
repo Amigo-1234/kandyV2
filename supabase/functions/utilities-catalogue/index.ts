@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: "Invalid request." }, 400); }
   const service = String(body.service ?? "") as Service;
   const prov = String(body.provider ?? "");
-  if (!["data", "cable", "internet"].includes(service) || !provider.supports(service, prov)) {
+  if (!["data", "cable", "internet", "electricity"].includes(service) || !provider.supports(service, prov)) {
     return json({ error: "Unknown service or provider." }, 400);
   }
 
