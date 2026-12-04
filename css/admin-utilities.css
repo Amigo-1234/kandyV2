@@ -1,0 +1,94 @@
+/* ==========================================================================
+   Admin → Utilities. Built on the admin panel tokens (panel, astat, chip,
+   btn); only the pieces unique to this screen live here.
+   ========================================================================== */
+
+.utadm-badge {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; vertical-align: middle;
+  border-radius: var(--r-pill); font: 800 0.7rem/1 var(--font-ui); white-space: nowrap;
+}
+.utadm-badge--good  { background: var(--mint-50); color: var(--mint); }
+.utadm-badge--warn  { background: #fff4dc; color: #8f5a00; }
+.utadm-badge--bad   { background: var(--chili-50); color: var(--chili); }
+.utadm-badge--muted { background: var(--surface-3); color: var(--ink-3); }
+:root[data-theme="dark"] .utadm-badge--warn { background: #3a2a0c; color: #f5c46b; }
+
+.utadm-note { color: var(--ink-3); font-size: 0.82rem; }
+.utadm-sub { margin: 18px 0 8px; font-size: 0.9rem; font-family: var(--font-display); }
+
+/* Setup checklist */
+.utadm-setup { max-width: 640px; padding: 8px 4px; }
+.utadm-setup__art {
+  display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 12px;
+  border-radius: 18px; background: var(--kt-pink-50); color: var(--kt-pink);
+}
+.utadm-setup h2 { font-family: var(--font-display); font-size: 1.25rem; margin-bottom: 6px; }
+.utadm-setup p { color: var(--ink-2); }
+.utadm-steps { margin: 16px 0; padding-left: 22px; display: grid; gap: 10px; }
+.utadm-steps li strong { display: block; }
+.utadm-steps li span { color: var(--ink-3); font-size: 0.86rem; }
+
+/* Filters */
+.utadm-filters { display: grid; gap: 10px; margin-bottom: 14px; }
+.utadm-filters__row { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px; }
+
+/* Transaction list */
+.utadm-list { list-style: none; margin: 0; padding: 0; }
+.utadm-row { border-bottom: 1px solid var(--line); }
+.utadm-row:last-child { border-bottom: 0; }
+.utadm-row__main {
+  display: grid; grid-template-columns: 36px minmax(0, 1.4fr) minmax(0, 1fr) auto auto;
+  align-items: center; gap: 12px; width: 100%; padding: 12px 4px; text-align: left; color: var(--ink);
+}
+.utadm-row__main:hover { background: var(--surface-3); }
+.utadm-row.is-open .utadm-row__main { background: var(--surface-3); }
+.utadm-row__icon {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px;
+  background: var(--kt-pink-50); color: var(--kt-pink);
+}
+.utadm-row__what, .utadm-row__who, .utadm-row__amt { display: grid; gap: 2px; min-width: 0; }
+.utadm-row__what small, .utadm-row__who small, .utadm-row__amt small { color: var(--ink-3); font-size: 0.76rem; overflow-wrap: anywhere; }
+.utadm-row__amt { text-align: right; font-variant-numeric: tabular-nums; }
+
+.utadm-detail { padding: 6px 4px 18px 52px; }
+.utadm-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 18px; margin: 6px 0 0; }
+.utadm-facts dt { color: var(--ink-3); font-size: 0.74rem; font-weight: 700; }
+.utadm-facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.utadm-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.utadm-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 0.84rem; }
+.utadm-events li { display: grid; grid-template-columns: 120px 140px minmax(0, 1fr); gap: 10px; }
+.utadm-events li span, .utadm-events li small { color: var(--ink-3); }
+.utadm-events li strong { text-transform: capitalize; }
+
+/* Overview */
+.utadm-balance { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Settings */
+.utadm-live {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 16px; border-radius: var(--r-md); background: var(--surface-3); border: 1.5px dashed var(--line-2);
+}
+.utadm-live.is-live { background: var(--mint-50); border-style: solid; border-color: var(--mint); }
+.utadm-live p { color: var(--ink-3); font-size: 0.86rem; margin-top: 2px; }
+.utadm-settings { display: grid; gap: 8px; }
+.utadm-svc {
+  display: grid; grid-template-columns: minmax(140px, 1fr) auto 150px minmax(120px, auto) auto;
+  align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
+}
+.utadm-svc__name { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.utadm-svc__name svg { color: var(--kt-pink); }
+.utadm-svc__range { color: var(--ink-3); font-size: 0.8rem; }
+.utadm-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; }
+.utadm-fee { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; }
+.utadm-fee .input { height: 38px; width: 92px; }
+
+@media (max-width: 760px) {
+  .utadm-filters__row { grid-template-columns: 1fr; }
+  .utadm-row__main { grid-template-columns: 36px minmax(0, 1fr) auto; }
+  .utadm-row__who { display: none; }
+  .utadm-row__status { grid-column: 2 / -1; }
+  .utadm-detail { padding-left: 4px; }
+  .utadm-events li { grid-template-columns: 1fr; gap: 0; }
+  .utadm-svc { grid-template-columns: 1fr auto; }
+  .utadm-svc__range { display: none; }
+}

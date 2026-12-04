@@ -228,6 +228,7 @@ export const authService = {
       cart: "pages/cart.html",
       account: "pages/account.html",
       orders: "pages/orders.html",
+      utilities: "pages/utilities.html",
       /* An invitee leaves this page to sign up and must land back on it. The
          token itself is not carried in the URL — join.js parks it in
          sessionStorage before sending them away. */

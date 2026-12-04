@@ -11,6 +11,39 @@
      window.KT_BASE = '../' before scripts load. */
   KT.base = window.KT_BASE || "";
 
+  /* ---- Environment -------------------------------------------------------
+     "preview" on the staging site, "production" everywhere else. Three
+     independent signals, any ONE of which switches preview on:
+       1. window.KT_FORCE_PREVIEW — prepended to this file by
+          scripts/build-site.sh when building for preview;
+       2. a preview.* hostname;
+       3. localStorage "kt.env" = "preview" (local testing).
+     Every signal can only ADD restrictions, never remove them: preview turns
+     on the write guard in js/services/supabase.js and a visible banner. */
+  /** @type {any} */ (KT).env = (function () {
+    var flag = false;
+    try { flag = window.localStorage.getItem("kt.env") === "preview"; } catch (e) { /* private mode */ }
+    var preview = /** @type {any} */ (window).KT_FORCE_PREVIEW === true ||
+      /^preview\./i.test(window.location.hostname) || flag;
+    return { name: preview ? "preview" : "production", preview: preview };
+  })();
+
+  if (/** @type {any} */ (KT).env.preview) {
+    var showPreviewBanner = function () {
+      if (document.getElementById("kt-preview-banner")) return;
+      var bar = document.createElement("div");
+      bar.id = "kt-preview-banner";
+      bar.setAttribute("role", "note");
+      /* Inline styles: the admin app does not load the storefront CSS. */
+      bar.style.cssText = "position:relative;z-index:200;padding:7px 14px;background:#f5a524;" +
+        "color:#1c1017;font:700 12.5px/1.35 system-ui,sans-serif;text-align:center";
+      bar.textContent = "Preview site for review only — orders, payments and account changes are switched off.";
+      document.body.insertBefore(bar, document.body.firstChild);
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", showPreviewBanner);
+    else showPreviewBanner();
+  }
+
   /* ---- DOM ---------------------------------------------------------- */
 
   KT.qs = function (sel, root) {
@@ -222,6 +255,22 @@
     wallet: '<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 10h17M16 14.5h1.5"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
     sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>',
+
+    /* ---- Utilities (bills & top-ups) --------------------------------- */
+    bolt: '<path d="M13.2 3 5.5 13.2h5.6L10.3 21l7.7-10.2h-5.6z"/>',
+    signal: '<path d="M5 19v-3M9.7 19v-6.5M14.3 19V9M19 19V5"/>',
+    tv: '<rect x="3" y="6.5" width="18" height="12.5" rx="2.5"/><path d="M8.5 3 12 6.5 15.5 3"/>',
+    wifi: '<path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.7a7.6 7.6 0 0 1 11 0M9.5 15.8a3.3 3.3 0 0 1 5 0"/><circle cx="12" cy="19" r=".9"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5S9.7 5.9 12 3.5z"/>',
+    history: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6"/><path d="M4 4.5v4.1h4.1M12 8v4.3l2.8 1.7"/>',
+    shield: '<path d="M12 3.5 19 6v5.5c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/>',
+    alert: '<path d="M12 4 21 19.5H3z"/><path d="M12 10v4.2M12 16.9v.1"/>',
+    more: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
+    swap: '<path d="M4 8.5h13.5M14 4.5l4 4-4 4M20 15.5H6.5M10 11.5l-4 4 4 4"/>',
+    bank: '<path d="M3.5 9.5 12 4.5l8.5 5"/><path d="M5.5 10v7.5M9.8 10v7.5M14.2 10v7.5M18.5 10v7.5M3.5 20h17"/>',
+    cash: '<rect x="3" y="6.5" width="18" height="11" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6.5 9.8v.1M17.5 14.1v.1"/>',
+    utilities: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><path d="M17 3.5l-2.6 3.8h3.4L15.2 11"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="3.5"/>',
 
     /* ---- Brand marks (filled) ---------------------------------------- */
     instagram:

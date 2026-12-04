@@ -80,6 +80,7 @@ export const walletService = {
     const TITLES = {
       funding: "Wallet top-up",
       order_payment: "Order payment",
+      utility_transfer: "Moved to Utility wallet",
       refund: "Refund",
       adjustment: "Adjustment"
     };

@@ -17,7 +17,7 @@ const CDN = `https://esm.sh/@supabase/supabase-js@${cfg.supabaseSdkVersion}`;
 
 const { createClient } = await import(CDN);
 
-export const supabase = createClient(cfg.supabase.url, cfg.supabase.anonKey, {
+const client = createClient(cfg.supabase.url, cfg.supabase.anonKey, {
   auth: {
     /* Persistent sessions: the SDK keeps the session in localStorage and
        refreshes it silently, which is what keeps a customer signed in across
@@ -27,6 +27,17 @@ export const supabase = createClient(cfg.supabase.url, cfg.supabase.anonKey, {
     detectSessionInUrl: true
   }
 });
+
+/* The preview site shares this production project, so there it is read-only
+   (js/services/preview-guard.js). The hostname is re-checked here on its own
+   so the guard does not depend on kt.js alone. */
+const W = /** @type {any} */ (window);
+const isPreview = !!(W.KT.env && W.KT.env.preview) ||
+  /^preview\./i.test(window.location.hostname);
+
+export const supabase = isPreview
+  ? (await import("./preview-guard.js")).guardClient(client)
+  : client;
 
 export const TABLES = {
   profiles: "profiles",

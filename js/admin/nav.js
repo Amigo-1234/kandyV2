@@ -27,6 +27,10 @@
       { id: "dashboard",  label: "Dashboard",         icon: "grid",     min: "staff" },
       { id: "orders",     label: "Orders",            icon: "receipt",  min: "staff" },
       { id: "menu",       label: "Menu availability", icon: "flame",    min: "staff" },
+      /* staff+ to SEE purchases (like Orders); admin_utility_transactions()
+         is is_admin()-gated. Money totals, settings and actions are manager+
+         inside the screen, enforced by their own RPCs. */
+      { id: "utilities",  label: "Utilities",         icon: "utilities", min: "staff" },
       /* badge: the shell paints an unread count on this item from
          admin_support_unread(). Cosmetic — the counter itself is
          chat_conversations.admin_unread, maintained server-side. */

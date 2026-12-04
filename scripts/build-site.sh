@@ -44,8 +44,10 @@ done
 # OS litter and scratch files that live next to real assets.
 find "$OUT" \( -name '.DS_Store' -o -name '*.probe' -o -name '*.bak' -o -name '.*.swp' \) -delete
 
-COMMIT="${GITHUB_SHA:-$(git -C "$ROOT" rev-parse --verify -q HEAD || echo unknown)}"
-BRANCH="${GITHUB_REF_NAME:-$(git -C "$ROOT" symbolic-ref --short -q HEAD || echo unknown)}"
+# The commit actually checked out — NOT $GITHUB_SHA, which on a manual run is
+# the commit of the branch the button was pressed on (main), not the one built.
+COMMIT="$(git -C "$ROOT" rev-parse --verify -q HEAD || echo "${GITHUB_SHA:-unknown}")"
+BRANCH="${DEPLOY_REF_NAME:-${GITHUB_REF_NAME:-$(git -C "$ROOT" symbolic-ref --short -q HEAD || echo unknown)}}"
 printf '{"environment":"%s","commit":"%s","branch":"%s","builtAt":"%s"}\n' \
   "$TARGET" "$COMMIT" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/version.json"
 

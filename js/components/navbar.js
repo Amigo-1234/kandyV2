@@ -9,6 +9,7 @@
   var LINKS = [
     { id: "home", label: "Home", href: "index.html", icon: "home" },
     { id: "menu", label: "Menu", href: "pages/menu.html", icon: "grid" },
+    { id: "utilities", label: "Utilities", href: "pages/utilities.html", icon: "utilities" },
     { id: "orders", label: "Orders", href: "pages/orders.html", icon: "receipt" },
     { id: "account", label: "Account", href: "pages/account.html", icon: "user" }
   ];
@@ -30,16 +31,17 @@
       );
     }).join("");
 
-    var tabs = LINKS.slice(0, 2)
-      .concat([{ id: "cart", label: "Cart", href: "pages/cart.html", icon: "cart" }])
-      .concat(LINKS.slice(2))
+    /* Home | Menu | Utilities | Orders | Account. The basket left the tab
+       bar for Utilities; it is still one tap away everywhere through the
+       header cart button (with its live badge), the sticky "View basket" bar
+       and the Cart row in the mobile sheet. */
+    var tabs = LINKS
       .map(function (l) {
         return (
           '<a class="tabbar__item' + (l.id === active ? " is-active" : "") + '" href="' +
-          KT.url(l.href) + '"' + (l.id === "cart" ? ' data-tab-cart' : "") + ">" +
-          '<span class="tabbar__icon">' + KT.icon(l.icon, 22) +
-          (l.id === "cart" ? '<span class="tabbar__badge" data-cart-count hidden>0</span>' : "") +
-          "</span><span>" + l.label + "</span></a>"
+          KT.url(l.href) + '"' + (l.id === active ? ' aria-current="page"' : "") + ">" +
+          '<span class="tabbar__icon">' + KT.icon(l.icon, 22) + "</span>" +
+          "<span>" + l.label + "</span></a>"
         );
       })
       .join("");

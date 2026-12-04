@@ -131,6 +131,30 @@
       maxItems: 60,
       maxQty: 50,          /* create_checkout_order refuses anything above 50 */
       minAddressLength: 8
+    },
+
+    /* ---- Utilities (airtime, data, bills) ------------------------------
+       backend: set to true ONLY after migration 0088 is applied to the
+       database and the utilities Edge Functions are deployed. While false the
+       Utilities page never contacts the backend and stays in demo mode.
+       Even when true, real purchases also require the owner to switch
+       Utilities LIVE in Admin → Utilities, and are never possible on the
+       preview site (read-only guard). */
+    utilities: {
+      backend: false
     }
   };
+
+  /* Local testing only: on this computer (localhost / 127.0.0.1) the backend
+     can be switched on without editing this file, by running in the browser
+     console:  localStorage.setItem("kt.utilitiesBackend", "1")  then reloading.
+     Remove it with localStorage.removeItem("kt.utilitiesBackend").
+     Never has any effect on the live or preview websites. */
+  try {
+    var host = window.location.hostname;
+    if ((host === "localhost" || host === "127.0.0.1") &&
+        window.localStorage.getItem("kt.utilitiesBackend") === "1") {
+      KT.config.utilities.backend = true;
+    }
+  } catch (e) { /* storage blocked: keep the default */ }
 })(window.KT || (window.KT = {}));

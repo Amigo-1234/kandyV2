@@ -4015,3 +4015,13 @@ div.invday__head { cursor: default; }
   .refbuttons .btn { flex: auto; width: 100%; }
   .refresults-head { flex-wrap: wrap; gap: 8px; }
 }
+
+/* Reconciliation: owner "Mark as resolved" */
+.sevbadge--ok { background: #e6f4ea; color: #1e6b34; }
+:root[data-theme="dark"] .sevbadge--ok { background: #12301c; color: #8fd6a2; }
+.finrow--resolved { opacity: 0.85; }
+.finrow__by { color: var(--ink-3); }
+.finres { display: grid; gap: 8px; margin-top: 10px; }
+.finres__hint { margin: 0; color: var(--ink-3); font-size: 0.82rem; }
+.finres__acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.finrow > .btn { margin-top: 10px; gap: 6px; }
