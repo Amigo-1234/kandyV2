@@ -17,7 +17,7 @@
   var svc = null;
   var state = {
     tab: "overview", loading: true, error: null,
-    overview: null, findings: [], events: { total: 0, rows: [] },
+    overview: null, findings: [], resolved: [], resolving: null, events: { total: 0, rows: [] },
     w: wfresh(),
     eventSearch: "", eventStatus: "all",
     confirm: null, refunding: false,
@@ -261,21 +261,54 @@
 
   /* ---- Reconciliation ---------------------------------------------------- */
 
+  function findingKey(f) { return f.order_code || f.event_ref || ""; }
+
+  function resolveFormHTML(f) {
+    return '<form class="finres" data-fin-resolve-form>' +
+      '<label class="field"><span class="field__label">What did you check?</span>' +
+        '<input class="input" name="note" maxlength="500" required minlength="3" ' +
+          'placeholder="e.g. Customer paid in cash at the counter"></label>' +
+      '<p class="finres__hint">This only records that you checked it. The order and payment stay exactly as they are.</p>' +
+      '<div class="finres__acts">' +
+        '<button class="btn btn--primary btn--sm" type="submit">Mark as resolved</button>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-fin-resolve-cancel>Cancel</button>' +
+      "</div></form>";
+  }
+
+  function resolvedHTML() {
+    if (!state.resolved.length) return "";
+    return '<h3 class="fin__section">Resolved (' + state.resolved.length + ")</h3>" +
+      '<div class="fin__rows">' + state.resolved.map(function (r) {
+        return '<article class="finrow finrow--resolved">' +
+          '<div class="finrow__top">' +
+            '<span class="sevbadge sevbadge--ok">resolved</span>' +
+            '<code class="finrow__issue">' + esc(r.issue) + "</code>" +
+            '<span class="finrow__when">' + when(r.resolved_at) + "</span>" +
+          "</div>" +
+          '<p class="finrow__detail"><strong>' + esc(r.item_key) + "</strong> — " + esc(r.note) +
+            ' <span class="finrow__by">(' + esc(r.resolved_by_name) + ")</span></p>" +
+          (isOwner() ? '<button class="btn btn--ghost btn--sm" type="button" data-fin-reopen="' + esc(r.issue) +
+            '" data-fin-key="' + esc(r.item_key) + '">Reopen</button>' : "") +
+        "</article>";
+      }).join("") + "</div>";
+  }
+
   function reconciliationHTML() {
     if (!state.findings.length) {
       return '<div class="panel apanel"><div class="empty">' +
         '<div class="empty__art">' + KT.icon("check", 32) + "</div>" +
         "<h3>Nothing to reconcile</h3>" +
-        "<p>Every paid order has a matching successful payment event, and every " +
-        "successful event is attached to a paid order at the right amount.</p>" +
-        "</div></div>";
+        "<p>Every paid order has a matching payment (Paystack or Kandy's wallet), and every " +
+        "successful payment is attached to a paid order at the right amount.</p>" +
+        "</div></div>" + resolvedHTML();
     }
     var crit = state.findings.filter(function (f) { return f.severity === "critical"; }).length;
     return (
       '<p class="fin__note' + (crit ? " is-bad" : "") + '">' + KT.icon(crit ? "close" : "sparkle", 15) +
         "<span>" + state.findings.length + " finding" + (state.findings.length === 1 ? "" : "s") +
         (crit ? ", " + crit + " needing attention" : "") +
-        ". Nothing here has been changed — reconciliation reports, it never repairs." +
+        ". Orders paid from Kandy's wallet count as paid when the wallet debit matches. " +
+        (isOwner() ? "When you've checked one, mark it as resolved." : "Only the owner can mark findings as resolved.") +
         "</span></p>" +
       '<div class="fin__rows">' +
         state.findings.map(function (f) {
@@ -293,9 +326,14 @@
               (f.event_amount != null ? "<div><dt>Event amount</dt><dd>" + naira(f.event_amount) + "</dd></div>" : "") +
               (f.event_status ? "<div><dt>Event status</dt><dd>" + esc(f.event_status) + "</dd></div>" : "") +
             "</dl>" +
+            (isOwner() && findingKey(f)
+              ? (state.resolving === f.issue + "|" + findingKey(f) ? resolveFormHTML(f)
+                : '<button class="btn btn--soft btn--sm" type="button" data-fin-resolve="' + esc(f.issue) +
+                  '" data-fin-key="' + esc(findingKey(f)) + '">' + KT.icon("check", 15) + "Mark as resolved</button>")
+              : "") +
           "</article>";
         }).join("") +
-      "</div>"
+      "</div>" + resolvedHTML()
     );
   }
 
@@ -639,11 +677,13 @@
       var res = await Promise.all([
         svc.overview(),
         svc.reconciliation({ limit: 200 }),
-        svc.paymentEvents({ search: state.eventSearch, status: state.eventStatus })
+        svc.paymentEvents({ search: state.eventSearch, status: state.eventStatus }),
+        svc.resolvedFindings({ limit: 100 }).catch(function () { return []; })
       ]);
       state.overview = res[0];
       state.findings = res[1];
       state.events = res[2];
+      state.resolved = res[3];
       state.loading = false;
       paint();
       if (state.tab === "wallets") loadWallets(false);
@@ -707,6 +747,25 @@
 
   /* ---- Wiring ------------------------------------------------------------ */
 
+  document.addEventListener("submit", async function (e) {
+    var form = e.target.closest && e.target.closest("[data-fin-resolve-form]");
+    if (!form || !svc || !state.resolving) return;
+    e.preventDefault();
+    var parts = state.resolving.split("|");
+    var note = String(new FormData(form).get("note") || "").trim();
+    var btn = form.querySelector("[type=submit]");
+    if (btn) btn.disabled = true;
+    try {
+      await svc.resolveFinding(parts[0], parts.slice(1).join("|"), note);
+      state.resolving = null;
+      KT.toast("Marked as resolved.", "success");
+      load();
+    } catch (error) {
+      if (btn) btn.disabled = false;
+      KT.toast(KT.services.errorMessage(error), "error");
+    }
+  });
+
   document.addEventListener("click", async function (e) {
     var tab = e.target.closest("[data-fin-tab]");
     if (tab) {
@@ -723,6 +782,26 @@
           if (!state.w.data) loadWallets(false);
         }
       }
+      return;
+    }
+
+    var rs = e.target.closest("[data-fin-resolve]");
+    if (rs) {
+      state.resolving = rs.getAttribute("data-fin-resolve") + "|" + rs.getAttribute("data-fin-key");
+      paint();
+      var inp = document.querySelector("[data-fin-resolve-form] input");
+      if (inp) inp.focus();
+      return;
+    }
+    if (e.target.closest("[data-fin-resolve-cancel]")) { state.resolving = null; paint(); return; }
+    var ro = e.target.closest("[data-fin-reopen]");
+    if (ro && svc) {
+      if (!window.confirm("Reopen this finding? It will go back to the list.")) return;
+      try {
+        await svc.reopenFinding(ro.getAttribute("data-fin-reopen"), ro.getAttribute("data-fin-key"));
+        KT.toast("Finding reopened.", "success");
+        load();
+      } catch (error) { KT.toast(KT.services.errorMessage(error), "error"); }
       return;
     }
 
@@ -832,7 +911,7 @@
     var qp = KT.admin.routeParams();
     var wanted = TABS.some(function (t) { return t.id === qp.tab; }) ? qp.tab : "overview";
     state = { tab: wanted, loading: true, error: null, overview: null,
-      findings: [], events: { total: 0, rows: [] }, w: wfresh(),
+      findings: [], resolved: [], resolving: null, events: { total: 0, rows: [] }, w: wfresh(),
       eventSearch: "", eventStatus: "all", confirm: null, refunding: false,
       salesGrain: "day", sales: null, salesError: null, salesLoading: false };
     window.setTimeout(load, 0);

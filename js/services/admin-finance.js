@@ -54,6 +54,24 @@ export const adminFinanceService = {
     return data || [];
   },
 
+  /** Findings the owner checked and resolved (with who / when / note). */
+  async resolvedFindings({ limit = 100 } = {}) {
+    const { data, error } = await supabase.rpc("admin_reconciliation_resolved", { p_limit: limit });
+    if (error) throw error;
+    return data || [];
+  },
+
+  /** Owner only. Records that a finding was checked; changes no order or money. */
+  async resolveFinding(issue, key, note) {
+    const { error } = await supabase.rpc("admin_reconciliation_resolve", { p_issue: issue, p_key: key, p_note: note });
+    if (error) throw error;
+  },
+
+  async reopenFinding(issue, key) {
+    const { error } = await supabase.rpc("admin_reconciliation_reopen", { p_issue: issue, p_key: key });
+    if (error) throw error;
+  },
+
   async paymentEvents({ search = "", status = "all", limit = 50, offset = 0 } = {}) {
     const { data, error } = await supabase.rpc("admin_payment_events", {
       p_search: search, p_status: status, p_limit: limit, p_offset: offset

@@ -32,7 +32,7 @@ export const READ_ONLY_RPCS = new Set([
   "admin_inventory_candidates", "admin_inventory_day", "admin_inventory_history",
   "admin_inventory_range", "admin_inventory_sales", "admin_list_invitations", "admin_list_team",
   "admin_notifications", "admin_order_history", "admin_partner_report", "admin_payment_events",
-  "admin_reconciliation", "admin_referral_overview", "admin_sales_series", "admin_scoop_report",
+  "admin_reconciliation", "admin_reconciliation_resolved", "admin_referral_overview", "admin_sales_series", "admin_scoop_report",
   "admin_settings", "admin_stock_status", "admin_support_unread", "admin_team_member",
   "admin_trash_list", "admin_wallet_directory", "day_report_index", "menu_stock_out",
   "my_account_status", "my_partner_summary", "my_push_subscriptions", "my_rewards",
