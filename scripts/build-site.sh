@@ -51,6 +51,13 @@ BRANCH="${DEPLOY_REF_NAME:-${GITHUB_REF_NAME:-$(git -C "$ROOT" symbolic-ref --sh
 printf '{"environment":"%s","commit":"%s","branch":"%s","builtAt":"%s"}\n' \
   "$TARGET" "$COMMIT" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/version.json"
 
+# Give updated navigation scripts new URLs so cached copies cannot hide new links.
+for script in js/components/navbar js/admin/nav; do
+  cp "$OUT/$script.js" "$OUT/$script.$COMMIT.js"
+done
+find "$OUT" -name '*.html' -print0 | xargs -0 env NAV_REVISION="$COMMIT" perl -pi -e \
+  's{(\bsrc=["\x27](?:\.\./)*(?:js/components/navbar|js/admin/nav))\.js(?=["\x27])}{$1.$ENV{NAV_REVISION}.js}g'
+
 if [ "$TARGET" = "preview" ]; then
   KT="$OUT/js/core/kt.js"
   { printf 'window.KT_FORCE_PREVIEW = true; /* added by scripts/build-site.sh (preview) */\n'; cat "$KT"; } > "$KT.tmp"
