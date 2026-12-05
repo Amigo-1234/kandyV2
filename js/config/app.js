@@ -141,7 +141,7 @@
        Utilities LIVE in Admin → Utilities, and are never possible on the
        preview site (read-only guard). */
     utilities: {
-      backend: false
+      backend: true
     }
   };
 
