@@ -362,28 +362,54 @@
   KT.utilities.adapters = { demo: demoAdapter, createLive: createLiveAdapter };
   KT.utilities.service = createService(demoAdapter);
 
-  /*
-     Switching to live — both must hold:
-       1. KT.config.utilities.backend is true, OR this is the preview site
-          (Utilities are real there so the owner can test before release),
-       2. the server says utilities are live (owner switched them on).
-     Otherwise the page keeps the demo adapter it started with.
-  */
-  if (typeof document !== "undefined") document.addEventListener("kt:services", /** @param {CustomEvent} e */ function (e) {
-    var cfg = KT.config && KT.config.utilities;
-    /* The preview runs Utilities for real so the owner can test them before
-       release; its guard lets only the Utilities calls through. */
-    /* Only the real preview site (its hostname, or the preview build's
-       KT_FORCE_PREVIEW) — NOT the localStorage switch, which anyone could
-       set on the live site. */
-    var preview = !!(KT.env && KT.env.preview) &&
-      (/^preview\./i.test(window.location.hostname) || /** @type {any} */ (window).KT_FORCE_PREVIEW === true);
-    if (!e.detail || !e.detail.ok || !cfg || !(cfg.backend || preview)) return;
-    if (!KT.services || !KT.services.utilities) return;
-    KT.services.utilities.publicSettings().then(function (settings) {
-      if (!settings || !settings.live) return;
-      KT.utilities.service = createService(createLiveAdapter(settings));
-      document.dispatchEvent(new CustomEvent("kt:utilities-mode", { detail: { mode: "live" } }));
-    }).catch(function () { /* stay in demo */ });
-  });
+  var cfg = KT.config && KT.config.utilities;
+  var preview = !!(KT.env && KT.env.preview) &&
+    (/^preview\./i.test(window.location.hostname) || /** @type {any} */ (window).KT_FORCE_PREVIEW === true);
+  var needsBackend = !!((cfg && cfg.backend) || preview);
+  KT.utilities.availability = needsBackend ? "connecting" : "demo";
+
+  if (typeof document !== "undefined" && needsBackend) {
+    function setAvailability(mode) {
+      KT.utilities.availability = mode;
+      document.dispatchEvent(new CustomEvent("kt:utilities-mode", { detail: { mode: mode } }));
+    }
+
+    var deadline = setTimeout(function () {
+      setAvailability("unavailable");
+    }, 12000);
+
+    async function connect() {
+      var api = KT.services && KT.services.utilities;
+      if (!api) {
+        clearTimeout(deadline);
+        setAvailability("unavailable");
+        return;
+      }
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          var settings = await api.publicSettings();
+          clearTimeout(deadline);
+          if (!settings || !settings.live) {
+            setAvailability("unavailable");
+            return;
+          }
+          KT.utilities.service = createService(createLiveAdapter(settings));
+          setAvailability("live");
+          return;
+        } catch (error) {
+          if (attempt < 2) await wait(500 * (attempt + 1));
+        }
+      }
+      clearTimeout(deadline);
+      setAvailability("unavailable");
+    }
+
+    document.addEventListener("kt:services", function (e) {
+      if (e.detail && e.detail.ok) connect();
+      else {
+        clearTimeout(deadline);
+        setAvailability("unavailable");
+      }
+    }, { once: true });
+  }
 })(/** @type {any} */ (window).KT || (/** @type {any} */ (window).KT = {}));

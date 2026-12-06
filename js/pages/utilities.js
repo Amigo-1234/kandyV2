@@ -61,6 +61,7 @@
 
   function route() {
     ui.closeSheet();
+    if (isConnectingOrUnavailable()) return renderConnection();
     var r = parseHash();
     document.documentElement.classList.toggle("u-in-flow", r.view !== "home");
     if (r.view === "home") return renderHome();
@@ -77,6 +78,23 @@
     if (r.view === "review") return renderReview(flow);
     if (r.view === "done") return renderDone(flow);
     return renderForm(flow);
+  }
+
+  function isConnectingOrUnavailable() {
+    var availability = KT.utilities.availability;
+    return availability === "connecting" || availability === "unavailable";
+  }
+
+  function renderConnection() {
+    var connecting = KT.utilities.availability === "connecting";
+    document.documentElement.classList.remove("u-in-flow");
+    KT.mount(root,
+      '<section class="ucard uempty" role="status">' +
+        (connecting
+          ? '<h1>Connecting to Utilities…</h1><p>Getting live payment options.</p>'
+          : '<h1>Utilities are temporarily unavailable</h1><p>Try again in a moment.</p>' +
+            '<button type="button" class="btn btn--primary" data-u-reconnect>Try again</button>') +
+      "</section>");
   }
 
   function scrollTop() {
@@ -1080,6 +1098,7 @@
       var t = /** @type {HTMLElement} */ (e.target);
       var el;
 
+      if (t.closest("[data-u-reconnect]")) return window.location.reload();
       if ((el = t.closest("[data-u-tile]"))) {
         var id = el.getAttribute("data-u-tile");
         var tile = KT.utilities.tiles.filter(function (x) { return x.id === id; })[0];
@@ -1273,6 +1292,7 @@
 
     /* Auth changes what the history and the review CTA show. */
     function onAuth() {
+      if (isConnectingOrUnavailable()) return;
       var r = parseHash();
       if (r.view === "home") { paintHistory(); loadWallet(); }
       else if (r.view === "review") renderReview(flows[r.flow]);
@@ -1295,10 +1315,14 @@
       cats = {};
       wallet = null;
       route();
-      loadHistory();
+      if (!isConnectingOrUnavailable()) {
+        loadHistory();
+        loadProfilePhone();
+      }
     });
 
     route();
+    if (isConnectingOrUnavailable()) return;
     loadHistory();
     loadProfilePhone();
 
