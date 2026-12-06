@@ -52,11 +52,11 @@ printf '{"environment":"%s","commit":"%s","branch":"%s","builtAt":"%s"}\n' \
   "$TARGET" "$COMMIT" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/version.json"
 
 # Give release-sensitive scripts new URLs so cached copies cannot mask a release.
-for script in js/components/navbar js/admin/nav js/config/app; do
+for script in js/components/navbar js/admin/nav js/config/app js/utilities/service js/pages/utilities; do
   cp "$OUT/$script.js" "$OUT/$script.$COMMIT.js"
 done
 find "$OUT" -name '*.html' -print0 | xargs -0 env ASSET_REVISION="$COMMIT" perl -pi -e \
-  's{(\bsrc=["\x27](?:\.\./)*(?:js/components/navbar|js/admin/nav|js/config/app))\.js(?=["\x27])}{$1.$ENV{ASSET_REVISION}.js}g'
+  's{(\bsrc=["\x27](?:\.\./)*(?:js/components/navbar|js/admin/nav|js/config/app|js/utilities/service|js/pages/utilities))\.js(?=["\x27])}{$1.$ENV{ASSET_REVISION}.js}g'
 
 if [ "$TARGET" = "preview" ]; then
   KT="$OUT/js/core/kt.js"
