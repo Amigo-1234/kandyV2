@@ -551,6 +551,13 @@
             (c.joined ? " · joined " + esc(dayTime(c.joined).replace(/,? \d\d:\d\d$/, "")) : "") + "</p></div>" +
         '<div class="whead__bal"><strong>' + naira(wl.balance) + "</strong><span>current balance" +
           (wl.locked ? " · " + naira(wl.locked) + " locked" : "") + "</span></div>" +
+        /* Owner only: a manual credit or debit. The RPC enforces owner tier
+           regardless, so this button is a convenience, not the boundary. */
+        (role() === "owner"
+          ? '<div class="whead__adjust"><button class="btn btn--soft btn--sm" type="button" ' +
+              'data-wadjust="' + esc(w.sel) + '">' + KT.icon("wallet", 15) +
+              "<span>Adjust balance</span></button></div>"
+          : "") +
       "</section>" +
       (rc.ok
         ? '<p class="fin__note wrecon is-ok">' + KT.icon("check", 15) + "<span>Balance " + naira(rc.balance) +
@@ -628,6 +635,46 @@
     );
   }
 
+  /* ---- Manual wallet adjustment (owner only) ----------------------------- */
+
+  function adjustHTML() {
+    var a = state.adjust;
+    if (!a) return "";
+    var isDebit = a.dir === "debit";
+    return (
+      '<div class="fin__modal" data-fin-modal>' +
+        '<div class="fin__modalscrim" data-wadjust-cancel></div>' +
+        '<div class="fin__modalpanel" role="dialog" aria-modal="true">' +
+          "<h3>Adjust wallet balance</h3>" +
+          '<p class="fin__warn">' + KT.icon("close", 16) +
+            "<span>This moves <strong>real money</strong> in the customer's wallet. " +
+            "It is recorded in the audit log and cannot be undone from here. " +
+            "Current balance: <strong>" + naira(a.balance) + "</strong>.</span></p>" +
+          '<div class="ochips" role="group" aria-label="Direction" style="margin-bottom:12px">' +
+            '<button class="chip' + (!isDebit ? " is-active" : "") + '" type="button" data-wadjust-dir="credit">Credit (add)</button>' +
+            '<button class="chip' + (isDebit ? " is-active" : "") + '" type="button" data-wadjust-dir="debit">Debit (take)</button>' +
+          "</div>" +
+          '<label class="field"><span class="field__label">Amount (₦)</span>' +
+            '<input class="input" type="number" min="1" step="1" inputmode="numeric" ' +
+              'data-wadjust-amount value="' + esc(a.amount || "") + '" placeholder="e.g. 22700"></label>' +
+          '<label class="field"><span class="field__label">Reason (required, recorded in the audit log)</span>' +
+            '<input class="input" data-wadjust-reason value="' + esc(a.reason || "") + '" ' +
+              'placeholder="Why is this being ' + (isDebit ? "debited" : "credited") + '?"></label>' +
+          (isDebit
+            ? '<p class="fin__note">' + KT.icon("lock", 15) +
+              "<span>A debit cannot take the balance below " + naira(0) +
+              ". The customer's available balance is " + naira(a.balance) + ".</span></p>"
+            : "") +
+          '<div class="fin__modalactions">' +
+            '<button class="btn btn--ghost" type="button" data-wadjust-cancel>Cancel</button>' +
+            '<button class="btn btn--primary' + (isDebit ? " odanger-solid" : "") + '" type="button" data-wadjust-confirm>' +
+              (isDebit ? "Debit wallet" : "Credit wallet") + "</button>" +
+          "</div>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
   /* ---- Shell ------------------------------------------------------------- */
 
   var TABS = [
@@ -665,7 +712,7 @@
             '" type="button" data-fin-tab="' + t.id + '">' + t.label + n + "</button>";
         }).join("") +
       "</nav>" +
-      bodyHTML + confirmHTML());
+      bodyHTML + confirmHTML() + adjustHTML());
   }
 
   /* ---- Data -------------------------------------------------------------- */
@@ -732,6 +779,50 @@
       w.histError = KT.services.errorMessage(error);
     } finally {
       if (state.w === w && w.sel === userId) { w.histLoading = false; paint(); }
+    }
+  }
+
+  /* Preserve what the owner has typed across a direction toggle re-paint. */
+  function captureAdjustInputs() {
+    if (!state.adjust) return;
+    var amt = KT.qs("[data-wadjust-amount]");
+    var rsn = KT.qs("[data-wadjust-reason]");
+    if (amt) state.adjust.amount = amt.value;
+    if (rsn) state.adjust.reason = rsn.value;
+  }
+
+  async function confirmAdjust(btn) {
+    if (!state.adjust || !svc) return;
+    captureAdjustInputs();
+    var a = state.adjust;
+    var amount = Math.trunc(Number(a.amount));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      KT.toast("Enter an amount greater than zero.", "error"); return;
+    }
+    if (String(a.reason || "").trim() === "") {
+      KT.toast("A reason is required for a manual adjustment.", "error"); return;
+    }
+    if (a.dir === "debit" && amount > a.balance) {
+      KT.toast("That debit (" + naira(amount) + ") is more than the balance (" +
+        naira(a.balance) + "). It would take the wallet below zero.", "error", { duration: 6000 });
+      return;
+    }
+    var delta = a.dir === "debit" ? -amount : amount;
+    var userId = a.userId;
+    var done = KT.busy(btn, a.dir === "debit" ? "Debiting…" : "Crediting…");
+    if (!done) return;
+    try {
+      var out = await svc.adjustWallet(userId, delta, a.reason);
+      state.adjust = null;
+      KT.toast((delta < 0 ? "Debited " : "Credited ") + naira(amount) +
+        ". New balance: " + naira((out && out.balance_after) || 0) + ".", "success",
+        { duration: 6000 });
+      /* Refresh the open ledger and the directory totals so the new row shows. */
+      await openWallet(userId);
+      loadWallets(false);
+    } catch (error) {
+      done();
+      KT.toast(KT.services.errorMessage(error), "error", { duration: 6000 });
     }
   }
 
@@ -812,6 +903,27 @@
     var wo = e.target.closest("[data-wopen]");
     if (wo) { openWallet(wo.getAttribute("data-wopen")); return; }
     if (e.target.closest("[data-wback]")) { state.w.sel = null; state.w.hist = null; paint(); return; }
+
+    var wadj = e.target.closest("[data-wadjust]");
+    if (wadj) {
+      if (role() !== "owner") { KT.toast("Only the owner can adjust a wallet balance.", "error"); return; }
+      var wl = (state.w.hist && state.w.hist.wallet) || {};
+      state.adjust = { userId: wadj.getAttribute("data-wadjust"),
+                       balance: Number(wl.balance) || 0, dir: "credit", amount: "", reason: "" };
+      paint();
+      var amt = KT.qs("[data-wadjust-amount]"); if (amt) amt.focus();
+      return;
+    }
+    var wdir = e.target.closest("[data-wadjust-dir]");
+    if (wdir && state.adjust) {
+      captureAdjustInputs();
+      state.adjust.dir = wdir.getAttribute("data-wadjust-dir");
+      paint();
+      return;
+    }
+    if (e.target.closest("[data-wadjust-cancel]")) { state.adjust = null; paint(); return; }
+    if (e.target.closest("[data-wadjust-confirm]")) { confirmAdjust(e.target.closest("[data-wadjust-confirm]")); return; }
+
     var wc = e.target.closest("[data-wcat]");
     if (wc) { state.w.cat = wc.getAttribute("data-wcat"); paint(); return; }
     if (e.target.closest("[data-fin-reload]")) { e.preventDefault(); load(); return; }
@@ -885,6 +997,13 @@
     }
     var wq = e.target.closest && e.target.closest("[data-wq]");
     if (wq) { state.w.q = wq.value; paint(); refocus("[data-wq]", wq); return; }
+    /* Keep adjustment inputs in state so a re-paint never discards them. */
+    if (state.adjust) {
+      var aAmt = e.target.closest && e.target.closest("[data-wadjust-amount]");
+      if (aAmt) { state.adjust.amount = aAmt.value; return; }
+      var aRsn = e.target.closest && e.target.closest("[data-wadjust-reason]");
+      if (aRsn) { state.adjust.reason = aRsn.value; return; }
+    }
     var s = e.target.closest("[data-fin-search]");
     if (!s) return;
     state.eventSearch = s.value;
@@ -912,7 +1031,7 @@
     var wanted = TABS.some(function (t) { return t.id === qp.tab; }) ? qp.tab : "overview";
     state = { tab: wanted, loading: true, error: null, overview: null,
       findings: [], resolved: [], resolving: null, events: { total: 0, rows: [] }, w: wfresh(),
-      eventSearch: "", eventStatus: "all", confirm: null, refunding: false,
+      eventSearch: "", eventStatus: "all", confirm: null, refunding: false, adjust: null,
       salesGrain: "day", sales: null, salesError: null, salesLoading: false };
     window.setTimeout(load, 0);
     return '<header class="apage__head"><div><h1>Finance</h1>' +
@@ -925,5 +1044,6 @@
     window.clearTimeout(wTimer);
     wGen += 1;
     state.confirm = null;
+    state.adjust = null;
   };
 })(window.KT || (window.KT = {}));

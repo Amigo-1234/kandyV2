@@ -128,6 +128,21 @@ export const adminFinanceService = {
     return data;
   },
 
+  /**
+   * Manually credit or debit a customer's wallet. OWNER ONLY — the RPC
+   * (admin_adjust_wallet) refuses anyone below owner, requires a reason,
+   * cannot drive a balance below zero, and writes an audit row. `delta` is
+   * signed: positive credits the wallet, negative debits it. The amount is
+   * expressed in whole naira (the same unit balances are stored in).
+   */
+  async adjustWallet(userId, delta, reason) {
+    const { data, error } = await supabase.rpc("admin_adjust_wallet", {
+      p_user_id: userId, p_delta: Math.trunc(Number(delta)), p_reason: String(reason || "")
+    });
+    if (error) throw error;
+    return data;
+  },
+
   /** The EXISTING refund RPC. Admin+ enforced inside; idempotent; audited. */
   async refund(orderCode, reason) {
     const { data, error } = await supabase.rpc("admin_refund_order", {

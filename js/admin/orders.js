@@ -699,15 +699,23 @@
           "<p>This moves the order to <strong>Cancelled</strong> and tells " +
             esc(c.customerName || "the customer") + " straight away. " +
             "Cancelled is final — the order cannot be reopened or advanced afterwards.</p>" +
-          (c.paid
-            ? "<p class=\"mconfirm__warn\">This order is marked <strong>paid</strong>. " +
-              "Cancelling does not refund anything: money is settled elsewhere and " +
-              "no role can move it from here.</p>"
-            : "") +
+          (c.paid && c.paymentStatus === "refunded"
+            ? "<p class=\"mconfirm__warn\">This order was already <strong>refunded</strong>, " +
+              "so cancelling moves no money.</p>"
+            : c.paid
+              ? "<label class=\"mconfirm__refund\">" +
+                  "<input type=\"checkbox\" data-orefund" + (c.refund ? " checked" : "") + ">" +
+                  "<span>Also <strong>refund " + KT.naira(c.total) + "</strong> to " +
+                    esc(c.customerName || "the customer") + "'s wallet. " +
+                    "This credits their wallet and marks the order refunded (audited).</span>" +
+                "</label>"
+              : "") +
           '<div class="mconfirm__actions">' +
             '<button class="btn btn--ghost" type="button" data-ocancelno>Keep the order</button>' +
             '<button class="btn btn--primary odanger-solid" type="button" data-ocancelyes>' +
-              (state.cancelling ? KT.spinner(15) + "<span>Cancelling…</span>" : "Cancel this order") +
+              (state.cancelling ? KT.spinner(15) + "<span>Cancelling…</span>"
+                 : (c.paid && c.refund && c.paymentStatus !== "refunded"
+                      ? "Cancel and refund" : "Cancel this order")) +
             "</button>" +
           "</div>" +
         "</div>" +
@@ -856,13 +864,36 @@
   async function doCancel() {
     var c = state.confirm;
     if (!c || state.cancelling || !svc) return;
+    var wantRefund = c.paid === true && c.refund === true && c.paymentStatus !== "refunded";
     state.cancelling = true; render();
     try {
       /* The same single mutation path every other move uses — §22 says reuse
          the existing mechanism, and there is exactly one. */
       await svc.adminOrderService.setStatus(c.code, "Cancelled");
+
+      /* The refund is a SEPARATE, idempotent, audited RPC (admin_refund_order).
+         It runs after the cancel so that a refund failure never blocks the
+         cancellation — the order is still cancelled, and a failed refund can be
+         retried from Finance. Both calls are safe to repeat. */
+      var refunded = false;
+      if (wantRefund) {
+        try {
+          var out = await svc.adminOrderService.refund(c.code, "Order cancelled");
+          refunded = out && (out.status === "refunded" || out.status === "already_refunded");
+        } catch (refundErr) {
+          KT.toast("Order cancelled, but the refund failed: " +
+            KT.services.errorMessage(refundErr) + " You can refund it from Finance.",
+            "error", { duration: 8000 });
+        }
+      }
+
       state.confirm = null;
-      KT.toast("Order " + c.code + " cancelled.", "success");
+      if (refunded) {
+        KT.toast("Order " + c.code + " cancelled and " + KT.naira(c.total) +
+          " refunded to the wallet.", "success", { duration: 6000 });
+      } else if (!wantRefund) {
+        KT.toast("Order " + c.code + " cancelled.", "success");
+      }
       if (state.open === c.code) await openDetail(c.code);
       load({ refresh: true });
     } catch (error) {
@@ -1044,7 +1075,14 @@
       var next = set.getAttribute("data-oset");
       if (next === "Cancelled") {
         var o = state.detail || {};
-        state.confirm = { code: state.open, customerName: o.customerName, paid: o.paid };
+        state.confirm = {
+          code: state.open, customerName: o.customerName, paid: o.paid,
+          total: o.total || 0, paymentStatus: o.paymentStatus || "",
+          /* Offer a wallet refund by default for a paid order that has not
+             already been refunded. The owner complaint this fixes: cancelling
+             a wallet-paid order left the customer's money gone with no refund. */
+          refund: o.paid === true && o.paymentStatus !== "refunded"
+        };
         render();
       } else {
         setStatus(state.open, next, set);
@@ -1080,5 +1118,14 @@
       if (gen !== mountGen) return;
       load();
     }, 280);
+  });
+
+  document.addEventListener("change", function (e) {
+    var cb = e.target.closest("[data-orefund]");
+    if (!cb || !state.confirm) return;
+    /* Keep the choice in state so the action button label ("Cancel and
+       refund" vs "Cancel this order") stays truthful after a toggle. */
+    state.confirm.refund = cb.checked;
+    render();
   });
 })(window.KT || (window.KT = {}));

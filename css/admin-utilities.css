@@ -61,6 +61,7 @@
 .utadm-events li strong { text-transform: capitalize; }
 
 /* Overview */
+.utadm-ranges { margin-bottom: 10px; }
 .utadm-balance { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 /* Settings */

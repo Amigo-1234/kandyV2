@@ -42,7 +42,15 @@ export const adminUtilitiesService = {
     }));
   },
   async detail(reference) { return unwrap(await supabase.rpc("admin_utility_transaction", { p_reference: reference })); },
-  async overview(days = 30) { return unwrap(await supabase.rpc("admin_utility_overview", { p_days: days })); },
+  /**
+   * Utilities overview for an explicit date range. `from`/`to` are ISO strings
+   * (or null). null `from` means "from the beginning"; null `to` means "up to
+   * now". The caller computes Africa/Lagos calendar-day boundaries so Today,
+   * Yesterday and All time each mean exactly that.
+   */
+  async overview({ from = null, to = null } = {}) {
+    return unwrap(await supabase.rpc("admin_utility_overview", { p_from: from, p_to: to }));
+  },
   async settings() { return unwrap(await supabase.rpc("admin_utility_settings")); },
   async save(service, enabled, fee) {
     return unwrap(await supabase.rpc("admin_utility_save", { p_service: service, p_enabled: enabled, p_fee: fee }));

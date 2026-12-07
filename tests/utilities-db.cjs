@@ -59,6 +59,7 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   await db.exec(fs.readFileSync('supabase/migrations/20261203000090_utility_wallet_funding_accounts.sql', 'utf8'));
   await db.exec(fs.readFileSync('supabase/migrations/20261203000091_utility_funding_fee.sql', 'utf8'));
   await db.exec(fs.readFileSync('supabase/migrations/20261204000092_utility_funding_margin.sql', 'utf8'));
+  await db.exec(fs.readFileSync('supabase/migrations/20261208000094_utility_overview_range.sql', 'utf8'));
 
   const ALICE = '00000000-0000-0000-0000-0000000000a1';
   const BOB = '00000000-0000-0000-0000-0000000000b2';
@@ -192,9 +193,9 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   const det = (await one('select public.admin_utility_transaction($1) as r', [a.reference])).r;
   eq(det.transaction.token, null, 'staff cannot see tokens');
   ok(det.events.length >= 5 && det.events.every(ev => !('raw' in ev.detail)), 'event trail without raw payloads');
-  await rejects('select public.admin_utility_overview(30)', [], /Not allowed/, 'staff cannot see money overview');
+  await rejects('select public.admin_utility_overview(null::timestamptz, null::timestamptz)', [], /Not allowed/, 'staff cannot see money overview');
   await as(OWNER, 'admin');
-  const ov = (await one('select public.admin_utility_overview(30) as r')).r;
+  const ov = (await one('select public.admin_utility_overview(null::timestamptz, null::timestamptz) as r')).r;
   eq([ov.delivered, Number(ov.sales), Number(ov.commission)], [2, 3000, 30], 'overview totals');
 
   // ---- Grants: the browser can't call any write function ---------------------------
@@ -344,7 +345,7 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   await as(ALICE, 'customer');
   eq((await one('select public.my_utility_transaction($1) as r', [w2.reference])).r.paidWith, 'wallet', 'receipt shows paid with wallet');
   await as(OWNER, 'owner');
-  const ov2 = (await one('select public.admin_utility_overview(30) as r')).r;
+  const ov2 = (await one('select public.admin_utility_overview(null::timestamptz, null::timestamptz) as r')).r;
   eq([ov2.walletsTotal, ov2.transferFees, ov2.bankFunding], [450 + 2980, 50, 2980 + 1000 + 400], 'overview: wallet totals, transfer fees, bank funding');
   await as(null, '');
   for (const fn of ['utility_pay_from_wallet', 'utility_wallet_refund', 'utility_wallet_move', 'utility_wallet_fund', 'utility_wallet_account', 'utility_wallet_set_account']) {

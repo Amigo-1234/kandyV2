@@ -2627,6 +2627,21 @@
   font-size: 0.86rem;
 }
 
+.mconfirm__refund {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  background: var(--surface-2, rgba(0, 0, 0, 0.04));
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.mconfirm__refund input { margin-top: 3px; flex: 0 0 auto; }
+:root[data-theme="dark"] .mconfirm__refund { background: rgba(255, 255, 255, 0.06); color: var(--ink-2); }
+
 /* Dark: the two hard-coded spine hues and the pickup tag need their own
    values, exactly as the status badges above do. */
 :root[data-theme="dark"] .otag--pickup { background: #10352a; color: #6fe0bd; }
@@ -3180,6 +3195,7 @@
 .whead__bal { display: grid; justify-items: end; }
 .whead__bal strong { font-family: var(--font-display); font-size: 1.6rem; font-variant-numeric: tabular-nums; }
 .whead__bal span { font-size: 0.78rem; color: var(--ink-3); }
+.whead__adjust { display: grid; align-items: start; flex: 0 0 auto; }
 
 .wtx-wrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); margin-bottom: 16px; }
 .wtx { width: 100%; border-collapse: collapse; font-size: 0.85rem; }

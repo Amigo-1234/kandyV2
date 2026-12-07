@@ -388,6 +388,21 @@ export const adminOrderService = {
   },
 
   /**
+   * Refund a paid order back to the customer's wallet. This is the SAME
+   * audited, idempotent RPC the Finance module uses (admin_refund_order):
+   * the amount is read from the order server-side, admin+ is enforced inside
+   * the function, and a second call is a no-op ('already_refunded'). Exposed
+   * here only so the cancel flow can offer "cancel and refund" in one step.
+   */
+  async refund(code, reason) {
+    const { data, error } = await supabase.rpc("admin_refund_order", {
+      p_order_code: String(code), p_reason: reason || ""
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  /**
    * Live updates over the existing Supabase Realtime channel. Returns an
    * unsubscribe function; the caller owns the lifecycle so re-entering the
    * view cannot stack duplicate channels.

@@ -52,6 +52,33 @@
     return isNaN(d.getTime()) ? "—" : d.toLocaleString("en-NG", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
   }
   function isManager() { return ctx.role === "admin" || ctx.role === "owner"; }
+
+  /* Africa/Lagos is UTC+1 with no daylight saving, so a fixed offset gives the
+     right calendar-day boundary without pulling in a timezone library. Mirrors
+     admin-orders.js lagosDayStart so "today" means the same thing everywhere. */
+  var LAGOS_OFFSET_MS = 60 * 60 * 1000;
+  function lagosDayStart(daysBack) {
+    var lagos = new Date(Date.now() + LAGOS_OFFSET_MS);
+    var midnight = Date.UTC(lagos.getUTCFullYear(), lagos.getUTCMonth(),
+      lagos.getUTCDate() - (daysBack || 0));
+    return new Date(midnight - LAGOS_OFFSET_MS);
+  }
+  function iso(d) { return d ? d.toISOString() : null; }
+
+  /* Each range resolves to an inclusive-from / exclusive-to pair (or null for
+     "no bound"), so Today, Yesterday and All time are exact, not trailing. */
+  var OV_RANGES = [
+    { id: "today",     label: "Today",      from: function () { return lagosDayStart(0); }, to: function () { return null; } },
+    { id: "yesterday", label: "Yesterday",  from: function () { return lagosDayStart(1); }, to: function () { return lagosDayStart(0); } },
+    { id: "7d",        label: "Last 7 days",  from: function () { return lagosDayStart(6); },  to: function () { return null; } },
+    { id: "30d",       label: "Last 30 days", from: function () { return lagosDayStart(29); }, to: function () { return null; } },
+    { id: "90d",       label: "Last 90 days", from: function () { return lagosDayStart(89); }, to: function () { return null; } },
+    { id: "all",       label: "All time",   from: function () { return null; }, to: function () { return null; } }
+  ];
+  function ovRange(id) {
+    for (var i = 0; i < OV_RANGES.length; i++) if (OV_RANGES[i].id === id) return OV_RANGES[i];
+    return OV_RANGES[3];   /* default: last 30 days */
+  }
   function badge(status) {
     var s = STATUS[status] || [status, "muted"];
     return '<span class="utadm-badge utadm-badge--' + s[1] + '">' + esc(s[0]) + "</span>";
@@ -202,7 +229,14 @@
     if (o.error) return '<div class="panel apanel"><p class="field__error">' + esc(o.error) + "</p></div>";
     var bal = state.balance;
     return '<div class="panel apanel">' +
-      '<p class="fin__asof">Last ' + o.days + " days</p>" +
+      '<div class="ochips utadm-ranges" role="group" aria-label="Date range">' +
+        OV_RANGES.map(function (r) {
+          return '<button class="chip' + (state.overviewRange === r.id ? " is-active" : "") +
+            '" type="button" data-ut-range="' + r.id + '">' + esc(r.label) + "</button>";
+        }).join("") +
+      "</div>" +
+      '<p class="fin__asof">' + esc(ovRange(state.overviewRange).label) +
+        (state.overviewLoading ? " · updating…" : "") + "</p>" +
       '<div class="astat__grid">' +
         stat("Delivered", o.delivered) + stat("Sales value", naira(o.sales)) +
         stat("Service fees", naira(o.fees), "good") + stat("Provider cashback", naira(o.commission), "good") +
@@ -292,9 +326,11 @@
   }
 
   async function loadOverview() {
-    try { state.overview = await (await service()).overview(30); }
+    var r = ovRange(state.overviewRange);
+    state.overviewLoading = true; paint();
+    try { state.overview = await (await service()).overview({ from: iso(r.from()), to: iso(r.to()) }); }
     catch (e) { state.overview = { error: errText(e) }; }
-    paint();
+    state.overviewLoading = false; paint();
   }
 
   async function openDetail(ref) {
@@ -317,6 +353,11 @@
       if (state.tab === "overview" && !state.overview) loadOverview();
       if (state.tab === "settings" && !state.settings) loadSettings();
       paint(); return;
+    }
+    if ((el = t.closest("[data-ut-range]"))) {
+      var rid = el.getAttribute("data-ut-range");
+      if (rid !== state.overviewRange) { state.overviewRange = rid; loadOverview(); }
+      return;
     }
     if ((el = t.closest("[data-ut-status]"))) { state.status = el.getAttribute("data-ut-status"); state.openRef = null; loadList(); return; }
     if ((el = t.closest("[data-ut-open]"))) { openDetail(el.getAttribute("data-ut-open")); return; }
@@ -404,7 +445,7 @@
       status: qp.status || "all", service: "all", search: "",
       list: { total: 0, rows: [] }, listLoading: true, listError: null,
       openRef: null, detail: null, detailLoading: false,
-      overview: null, settings: null, balance: null
+      overview: null, overviewRange: "30d", overviewLoading: false, settings: null, balance: null
     };
     if (backend) {
       window.setTimeout(function () {
