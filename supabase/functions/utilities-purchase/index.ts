@@ -32,7 +32,8 @@ Deno.serve(async (req) => {
   const asCaller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
     { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
   const { data: auth } = await asCaller.auth.getUser();
-  if (!auth?.user?.email) return json({ error: "Please sign in to pay." }, 401);
+  /* Guests (anonymous sessions) have no email and may pay too. */
+  if (!auth?.user) return json({ error: "Please sign in to pay." }, 401);
 
   let b: Record<string, unknown>;
   try { b = await req.json(); } catch { return json({ error: "Invalid request." }, 400); }

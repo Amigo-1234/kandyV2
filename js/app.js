@@ -25,6 +25,73 @@
     });
   }
 
+  /**
+   * "Continue as guest" — any element with data-guest starts a guest session.
+   * data-guest-next="pages/cart.html" navigates afterwards; without it the
+   * page simply re-renders from the kt:auth event like any sign-in.
+   */
+  KT.guestButton = function (label, next, cls) {
+    return '<button type="button" class="btn ' + (cls || "btn--ghost") + '" data-guest' +
+      (next ? ' data-guest-next="' + next + '"' : "") + ">" + (label || "Continue as guest") + "</button>";
+  };
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("[data-guest]");
+    if (!btn) return;
+    e.preventDefault();
+    if (!KT.auth || !KT.auth.continueAsGuest) {
+      KT.toast("Still connecting to Kandy's — try again in a moment.", "info");
+      return;
+    }
+    var done = KT.busy ? KT.busy(btn, "Just a moment…") : function () {};
+    if (!done) return;
+    KT.auth.continueAsGuest().then(function () {
+      if (btn.hasAttribute("data-guest-login")) {
+        var hasNext = new URLSearchParams(window.location.search).get("next");
+        window.location.href = hasNext ? KT.auth.nextUrl() : KT.url("pages/menu.html");
+        return;
+      }
+      var next = btn.getAttribute("data-guest-next");
+      if (next) { window.location.href = KT.url(next); return; }
+      done();
+      KT.toast("You're in as a guest. You can save an account anytime from My account.", "success");
+    }).catch(function (err) {
+      done();
+      KT.toast((KT.services && KT.services.errorMessage) ? KT.services.errorMessage(err) : String(err.message || err), "error", { duration: 6000 });
+    });
+  });
+
+  /*
+     Christmas layer — Dec 1 to Jan 6, Africa/Lagos (UTC+1, no DST). Loaded
+     only in season so it costs nothing the rest of the year. ?festive=1 / 0
+     (remembered on this device) forces it on or off for testing.
+  */
+  function festiveSeason() {
+    var q = new URLSearchParams(window.location.search).get("festive");
+    try {
+      if (q === "1" || q === "0") localStorage.setItem("kt.festive", q === "1" ? "on" : "off");
+      var forced = localStorage.getItem("kt.festive");
+      if (forced === "on") return true;
+      if (forced === "off") return false;
+    } catch (e) { /* private mode: fall through to the date */ }
+    var lagos = new Date(Date.now() + 60 * 60 * 1000);
+    var m = lagos.getUTCMonth(), d = lagos.getUTCDate();
+    return m === 11 || (m === 0 && d <= 6);
+  }
+
+  function loadFestive() {
+    if (!festiveSeason() || document.querySelector("[data-festive-css]")) return;
+    var css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = KT.url("css/festive.css");
+    css.setAttribute("data-festive-css", "");
+    document.head.appendChild(css);
+    var js = document.createElement("script");
+    js.src = KT.url("js/components/festive.js");
+    js.defer = true;
+    document.body.appendChild(js);
+  }
+
   /** Fill any <span data-icon="cart"> placeholder with the inline SVG. */
   function paintIcons(root) {
     KT.qsa("[data-icon]", root).forEach(function (n) {
@@ -90,6 +157,7 @@
     KT.motion.rails();
 
     document.documentElement.classList.add("is-ready");
+    loadFestive();
 
     /*
        Register the one service worker. This does NOT ask for permission and

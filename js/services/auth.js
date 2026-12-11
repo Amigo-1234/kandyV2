@@ -33,6 +33,9 @@ function shape(u) {
     displayName: meta.display_name || meta.full_name || meta.name || "",
     photoURL: meta.avatar_url || meta.picture || "",
     emailVerified: !!u.email_confirmed_at,
+    /* Anonymous (guest) session: a real auth.users row with no email, so every
+       RLS rule and RPC keyed on auth.uid() works for guests unchanged. */
+    isGuest: !!u.is_anonymous,
     raw: u
   };
 }
@@ -115,7 +118,45 @@ export const authService = {
 
   user: () => currentUser,
   isSignedIn: () => !!currentUser,
+  isGuest: () => !!(currentUser && currentUser.isGuest),
   uid: () => (currentUser ? currentUser.uid : null),
+
+  /**
+   * Start a guest session so someone can order or use Utilities without an
+   * account. Created only when the visitor actually needs one (checkout,
+   * paying, "Continue as guest"), never for every page view.
+   */
+  async continueAsGuest() {
+    if (currentUser) return currentUser;
+    const { data, error } = await supabase.auth.signInAnonymously({
+      options: { data: { display_name: "" } }
+    });
+    if (error) {
+      if (/anonymous sign-ins are disabled/i.test(String(error.message || ""))) {
+        throw new Error("Guest checkout isn't available right now. Please sign in or create an account.");
+      }
+      throw error;
+    }
+    settle(data.session);
+    return currentUser;
+  },
+
+  /**
+   * Turn the current guest into a normal account, keeping every order and
+   * wallet balance (same user id). Supabase emails a confirmation link; the
+   * password is set afterwards through "Forgot password".
+   */
+  async saveGuestAccount({ name, email }) {
+    if (!currentUser || !currentUser.isGuest) throw new Error("This is already a full account.");
+    const clean = String(email || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new Error("Enter a valid email address.");
+    const { error } = await supabase.auth.updateUser(
+      { email: clean, data: { display_name: String(name || "").trim() } },
+      { emailRedirectTo: absolute(window.KT.url("pages/account.html")) }
+    );
+    if (error) throw error;
+    return true;
+  },
 
   async signIn(email, password) {
     const { data, error } = await supabase.auth.signInWithPassword({

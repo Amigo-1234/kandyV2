@@ -654,11 +654,55 @@
     if (!KT.auth || !KT.auth.isSignedIn()) return signedOut();
     KT.mount("[data-account-nav]", sideNav("account"));
     KT.mount("[data-account-main]",
-      staffFlagCard() + walletCard() + rewardsPanel() + partnerPanel() + notificationsPanel() + profilePanel() + addressPanel() +
+      guestCard() + staffFlagCard() + walletCard() + rewardsPanel() + partnerPanel() + notificationsPanel() + profilePanel() + addressPanel() +
       favouritesPanel() + ordersPanel() + transactionsPanel() + supportPanel());
     KT.images.bindAll(document);
     KT.components.paintCards(document);
   }
+
+  /** Guests: keep their orders and wallet by turning the guest into an account. */
+  function guestCard() {
+    if (!(KT.auth && KT.auth.isGuest && KT.auth.isGuest())) return "";
+    if (state.guestSaved) {
+      return '<section class="panel apanel guestcard"><h2>Check your email</h2>' +
+        "<p>We sent a confirmation link to <strong>" + esc(state.guestSaved) + "</strong>. Open it to finish saving your account. " +
+        "Afterwards, use <em>Forgot password</em> on the sign-in page to set a password.</p></section>";
+    }
+    var p = state.profile || {};
+    return '<section class="panel apanel guestcard">' +
+      "<h2>You're using Kandy's as a guest</h2>" +
+      "<p>Your orders, addresses and wallet are kept on this device. Save an account so you never lose them and can sign in anywhere.</p>" +
+      '<form class="guestcard__form" data-guest-save>' +
+        '<label class="field"><span class="field__label">Your name</span>' +
+          '<input class="input" name="name" autocomplete="name" value="' + esc(p.displayName || "") + '" placeholder="Full name"></label>' +
+        '<label class="field"><span class="field__label">Email</span>' +
+          '<input class="input" name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>' +
+        '<button class="btn btn--primary" type="submit">Save my account</button>' +
+      "</form></section>";
+  }
+
+  document.addEventListener("submit", async function (e) {
+    var form = e.target.closest && e.target.closest("[data-guest-save]");
+    if (!form) return;
+    e.preventDefault();
+    var fd = new FormData(form);
+    var name = String(fd.get("name") || "").trim();
+    var email = String(fd.get("email") || "").trim();
+    var btn = form.querySelector("[type=submit]");
+    var done = KT.busy(btn, "Saving…");
+    if (!done) return;
+    try {
+      if (name && KT.services.account.updateProfile) {
+        await KT.services.account.updateProfile({ displayName: name, phone: (state.profile && state.profile.phone) || "" });
+      }
+      await KT.auth.saveGuestAccount({ name: name, email: email });
+      state.guestSaved = email;
+      render();
+    } catch (err) {
+      done();
+      KT.toast(KT.services.errorMessage(err), "error", { duration: 6000 });
+    }
+  });
 
   /* ---- Data ------------------------------------------------------------ */
 
@@ -899,6 +943,8 @@
 
       if (t.closest("[data-signout]")) {
         e.preventDefault();
+        if (KT.auth.isGuest && KT.auth.isGuest() &&
+            !window.confirm("You're a guest. Signing out will lose your orders and wallet on this device unless you save an account first. Sign out anyway?")) return;
         await KT.auth.signOut();
         window.location.href = KT.url("index.html");
       }

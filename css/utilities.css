@@ -2284,3 +2284,7 @@
   color: var(--ink-3);
   font-size: 0.85rem;
 }
+
+/* Guest option alongside sign-in on Utilities. */
+.uempty__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px; }
+.uwallet__acts { flex-wrap: wrap; gap: 10px; }

@@ -1,0 +1,148 @@
+/* ==========================================================================
+   Kandy's Treats — Christmas layer (loaded only in season by js/app.js)
+   Snowfall, twinkling lights under the navbar, a Santa hat on the logo and a
+   dismissible greeting ribbon. Nothing here changes layout or blocks clicks.
+   ========================================================================== */
+
+/* ---- Snowfall canvas -------------------------------------------------- */
+.festive-snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 55;            /* above page content, below the sticky nav (60) */
+}
+
+/* ---- Greeting ribbon -------------------------------------------------- */
+.festive-ribbon {
+  position: relative;
+  z-index: 61;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 9px 44px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #fff;
+  text-align: center;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.07) 0 12px, transparent 12px 24px),
+    linear-gradient(90deg, #a4133c, #c9184a 45%, #1b7f4b);
+}
+.festive-ribbon__tree { font-size: 1.05rem; }
+.festive-ribbon__close {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.festive-ribbon__close:hover { background: rgba(255, 255, 255, 0.28); }
+.festive-ribbon__close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ---- Lights along the bottom edge of the navbar ------------------------ */
+.festive-lights {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 18px;
+  display: flex;
+  justify-content: space-around;
+  pointer-events: none;
+  overflow: hidden;
+}
+/* The wire the bulbs hang from. */
+.festive-lights::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 8px;
+  border-top: 1.5px solid rgba(40, 60, 40, 0.55);
+  border-radius: 50%;
+}
+.festive-bulb {
+  position: relative;
+  top: 5px;
+  width: 7px;
+  height: 11px;
+  border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
+  background: var(--bulb);
+  box-shadow: 0 0 8px 2px var(--bulb);
+  animation: festive-twinkle 2.4s ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+.festive-bulb::before {          /* the little socket cap */
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 1.5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: #3b4a3b;
+}
+@keyframes festive-twinkle {
+  0%, 100% { opacity: 1;    box-shadow: 0 0 9px 2px var(--bulb); }
+  50%      { opacity: 0.35; box-shadow: 0 0 2px 0   var(--bulb); }
+}
+
+/* ---- Santa hat on the logo -------------------------------------------- */
+.is-festive .nav .logo { position: relative; }
+.is-festive .nav .logo::after {
+  content: "";
+  position: absolute;
+  top: -13px;
+  left: -9px;
+  width: 34px;
+  height: 30px;
+  transform: rotate(-22deg);
+  pointer-events: none;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 56'%3E%3Cpath d='M8 44C14 22 30 6 50 8c-6 8-6 20 2 34z' fill='%23d62839'/%3E%3Cpath d='M30 10c8-4 16-3 20-2-3 4-5 9-5 14-4-6-9-10-15-12z' fill='%23a4133c' opacity='.55'/%3E%3Crect x='2' y='40' width='56' height='13' rx='6.5' fill='%23fff'/%3E%3Ccircle cx='52' cy='9' r='7' fill='%23fff'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+}
+
+/* ---- Snow on/off toggle ------------------------------------------------ */
+.festive-toggle {
+  position: fixed;
+  left: 16px;
+  bottom: 18px;
+  z-index: 62;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink, #1c1017);
+  background: var(--surface-glass-strong, rgba(255, 255, 255, 0.85));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+.festive-toggle:focus-visible { outline: 2px solid #c9184a; outline-offset: 2px; }
+/* Clear the mobile "view basket" bar. */
+@media (max-width: 760px) {
+  .festive-toggle { bottom: 86px; padding: 7px 10px; }
+  .festive-ribbon { font-size: 0.8rem; padding: 8px 40px; }
+}
+
+/* ---- Respect reduced motion ------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .festive-bulb { animation: none; }
+}

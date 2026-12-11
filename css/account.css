@@ -799,3 +799,10 @@
   gap: 16px;
 }
 [data-account-main] > .panel + .panel { margin-top: 0; }
+
+/* Guest account: prompt to save it as a full account. */
+.guestcard { border: 1px solid var(--kt-pink-soft, rgba(201, 24, 74, 0.25)); }
+.guestcard h2 { margin: 0 0 6px; font-family: var(--font-display); font-size: 1.15rem; }
+.guestcard p { margin: 0 0 14px; color: var(--ink-3); }
+.guestcard__form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
+@media (max-width: 760px) { .guestcard__form { grid-template-columns: 1fr; } }

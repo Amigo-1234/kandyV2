@@ -247,6 +247,8 @@
       /* No handoff here: arriving already-authenticated is not a fresh
          sign-in, so it must not trigger a welcome message. */
       if (!e.detail.signedIn || !KT.auth) return;
+      /* A guest came here to sign in to a real account — let them. */
+      if (KT.auth.isGuest && KT.auth.isGuest()) return;
       restoreNext();
       /* Role decides the destination, so this waits for the profile rather
          than bouncing to the customer account page first. One redirect, no

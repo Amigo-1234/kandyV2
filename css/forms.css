@@ -252,3 +252,6 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .invitefield.is-good .invitefield__msg { color: #35d6a8; }
 }
+
+/* Login: the guest button sits under Google with a little breathing room. */
+.authsocial [data-guest] { margin-top: 10px; }

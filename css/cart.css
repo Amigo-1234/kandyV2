@@ -643,3 +643,7 @@
   .takeaway--off { flex-direction: column; align-items: stretch; }
   .takeaway--off .btn { width: 100%; justify-content: center; }
 }
+
+/* Guest checkout: "Continue as guest" next to "Sign in". */
+.deliverycard__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; }
+.deliverycard__acts .deliverycard__change { margin-top: 0; }

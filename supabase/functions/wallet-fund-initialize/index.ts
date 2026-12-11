@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
     method: "POST",
     headers: { Authorization: `Bearer ${secretKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      email: auth.user.email,
+      email: auth.user.email || `guest-${auth.user.id.slice(0, 12)}@guest.kandystreats.com.ng`,
       amount: toKobo(amount),
       currency: "NGN",
       reference,

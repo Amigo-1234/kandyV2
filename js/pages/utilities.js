@@ -202,9 +202,10 @@
     if (!signedIn()) {
       host.innerHTML = '<div class="uempty">' +
         '<span class="uempty__art">' + KT.icon("lock", 28) + "</span>" +
-        "<h3>Sign in to see your payments</h3>" +
-        "<p>Your airtime, data and bill payments will be listed here, kept private to your account.</p>" +
-        '<a class="btn btn--primary btn--sm" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in</a></div>';
+        "<h3>Sign in or continue as a guest</h3>" +
+        "<p>Your airtime, data and bill payments will be listed here, kept private to you.</p>" +
+        '<div class="uempty__acts">' + KT.guestButton("Continue as guest", null, "btn--primary btn--sm") +
+        '<a class="btn btn--ghost btn--sm" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in</a></div></div>';
       return;
     }
     var list = historyRows.filter(function (t) { return historyFilter === "all" || t.service === historyFilter; });
@@ -554,8 +555,9 @@
           (sell ? "Convert " + KT.naira(amount) + " airtime" : "Pay " + KT.naira(total)) + "</button>"
       : resolving()
         ? '<button type="button" class="btn btn--primary btn--block btn--lg" disabled>' + KT.spinner(16) + "Checking your account…</button>"
-        : '<a class="btn btn--primary btn--block btn--lg" href="' + KT.url("pages/login.html?next=utilities") + '">' +
-            "Sign in to continue</a>";
+        : KT.guestButton("Continue as guest", null, "btn--primary btn--block btn--lg") +
+          '<a class="btn btn--ghost btn--block" href="' + KT.url("pages/login.html?next=utilities") + '">' +
+            "Sign in instead</a>";
 
     KT.mount(root,
       '<div class="uflow u-enter" data-u-flow="' + flow.id + '">' +
@@ -609,7 +611,7 @@
                 (sell ? "Convert now" : "Pay now") + "</button>"
             : resolving()
               ? '<button type="button" class="btn btn--primary" disabled>' + KT.spinner(16) + "</button>"
-              : '<a class="btn btn--primary" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in to pay</a>') +
+              : KT.guestButton("Continue as guest", null, "btn--primary")) +
         "</div>" +
       "</div>");
     scrollTop();
@@ -626,8 +628,9 @@
   function walletCardHTML() {
     if (!signedIn()) {
       return '<div class="uwallet__top"><span class="uwallet__icon">' + KT.icon("wallet", 22) + "</span>" +
-        '<div class="uwallet__bal"><small id="u-wallet-title">Utility wallet</small><strong>Sign in to see your balance</strong></div></div>' +
-        '<div class="uwallet__acts"><a class="btn btn--primary" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in</a></div>';
+        '<div class="uwallet__bal"><small id="u-wallet-title">Utility wallet</small><strong>Use as a guest or sign in</strong></div></div>' +
+        '<div class="uwallet__acts">' + KT.guestButton("Continue as guest", null, "btn--primary") +
+        '<a class="btn btn--ghost" href="' + KT.url("pages/login.html?next=utilities") + '">Sign in</a></div>';
     }
     var bal = wallet ? KT.naira(wallet.balance) : walletErr ? "—" : "…";
     return '<div class="uwallet__top"><span class="uwallet__icon">' + KT.icon("wallet", 22) + "</span>" +

@@ -218,10 +218,11 @@
       return (
         '<div class="deliverycard">' +
           '<span class="deliverycard__icon">' + KT.icon("lock", 19) + "</span>" +
-          "<div><strong>Sign in to add an address</strong>" +
-          "<p>Delivery addresses are saved to your account so the rider always has the right one.</p>" +
+          "<div><strong>Add a delivery address</strong>" +
+          "<p>Continue as a guest — no account needed — or sign in to use your saved addresses.</p>" +
+          '<div class="deliverycard__acts">' + KT.guestButton("Continue as guest", null, "btn--primary btn--sm") +
           '<a class="deliverycard__change" href="' + KT.url("pages/login.html?next=cart") +
-            '">Sign in or create an account</a></div>' +
+            '">Sign in</a></div></div>' +
         "</div>"
       );
     }
@@ -439,8 +440,15 @@
     }
     var user = KT.auth && KT.auth.user();
     if (!user) {
-      window.location.href = KT.url("pages/login.html?next=cart");
-      return;
+      /* No account needed: check out as a guest. Signing in stays one tap
+         away for anyone who has an account. */
+      try {
+        user = await KT.auth.continueAsGuest();
+      } catch (guestErr) {
+        KT.toast(KT.services.errorMessage(guestErr), "error", { duration: 6000 });
+        window.location.href = KT.url("pages/login.html?next=cart");
+        return;
+      }
     }
     if (!KT.menu.live) {
       KT.toast("We could not confirm today's menu. Refresh and try again.", "error");

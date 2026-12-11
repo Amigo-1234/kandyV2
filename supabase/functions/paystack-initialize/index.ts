@@ -67,7 +67,9 @@ Deno.serve(async (req) => {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      email: auth.user.email,
+      /* Paystack requires an email; a guest has none, so give it a stable
+         per-guest placeholder on our own domain. */
+      email: auth.user.email || `guest-${auth.user.id.slice(0, 12)}@guest.kandystreats.com.ng`,
       amount: toKobo(order.total),          // <- from the DB, not the client
       currency: "NGN",
       reference,
