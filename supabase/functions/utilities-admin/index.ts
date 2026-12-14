@@ -12,11 +12,14 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { json, CORS } from "../_shared/paystack.ts";
 import { createProvider } from "../_shared/providers.ts";
+import { createSmePlug } from "../_shared/sme-plug.ts";
 import { recheck, refund, serviceClient } from "../_shared/utilities.ts";
 import { forAdmin } from "../_shared/pricing.ts";
 import { Service } from "../_shared/bills.ts";
 
 const provider = createProvider();
+/* Data is bought from SME Plug; everything else from the base provider. */
+const sme = createSmePlug();
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -33,7 +36,13 @@ Deno.serve(async (req) => {
 
   if (b.action === "balance") {
     if (!provider.configured()) return json({ configured: false, balance: null });
-    return json({ configured: true, provider: provider.name, balance: await provider.balance() });
+    /* provider.balance() is the base provider's float (airtime, bills, cable). */
+    const [base, data] = await Promise.all([
+      provider.balance(),
+      sme.configured() ? sme.balance() : Promise.resolve(null),
+    ]);
+    return json({ configured: true, provider: provider.name.split("+")[0], balance: base,
+                  sme: sme.configured() ? { balance: data } : null });
   }
 
   if (b.action === "plans") {

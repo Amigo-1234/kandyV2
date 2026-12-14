@@ -223,6 +223,25 @@
       '</p><p class="astat__value">' + esc(value) + "</p></div>";
   }
 
+  function providerLabel(bal) {
+    var n = (bal && bal.provider) || "nyra";
+    return n === "nyra" ? "Nyra" : n === "vtpass" ? "VTpass" : n;
+  }
+  /** One provider's float for the overview tiles. */
+  function balText(bal, which) {
+    if (!bal || bal.loading) return "…";
+    if (bal.error) return "—";
+    if (bal.configured === false) return "Not set up";
+    if (which === "sme") return !bal.sme ? "Not set up" : bal.sme.balance == null ? "Unavailable" : naira(bal.sme.balance);
+    return bal.balance == null ? "Unavailable" : naira(bal.balance);
+  }
+
+  async function loadBalances() {
+    state.balance = { loading: true }; paint();
+    try { state.balance = await (await service()).balance(); } catch (err) { state.balance = { error: errText(err) }; }
+    paint();
+  }
+
   function overviewHTML() {
     var o = state.overview;
     if (!o) return '<div class="panel apanel">' + KT.skeleton.lines(5) + "</div>";
@@ -239,7 +258,6 @@
         (state.overviewLoading ? " · updating…" : "") + "</p>" +
       '<div class="astat__grid">' +
         stat("Delivered", o.delivered) + stat("Sales value", naira(o.sales)) +
-        stat("Profit on plans", naira(o.margin || 0), "good") +
         stat("Service fees", naira(o.fees), "good") + stat("Provider cashback", naira(o.commission), "good") +
         stat("Needs attention", o.attention, o.attention ? "warn" : "") + stat("Refunded", o.refunded + " · " + naira(o.refundedAmount)) +
       "</div>" +
@@ -253,16 +271,19 @@
         stat("Transfer fees earned", naira(o.transferFees || 0), "good") +
         stat("Top-up fees earned", naira(o.fundingMargin || 0), "good") +
       "</div>" +
-      '<p class="fin__asof">The provider wallet below must always hold at least what customers hold. ' +
-        "Money moved from Kandy's wallet is not in the provider wallet until you top it up.</p>" +
-      '<h3 class="fin__section">Provider wallet</h3>' +
+      '<p class="fin__asof">Your provider wallets below must together hold at least what customers hold. ' +
+        "Money moved from Kandy's wallet is not in a provider wallet until you top it up.</p>" +
+      '<h3 class="fin__section">SME Plug <span>data</span></h3><div class="astat__grid">' +
+        stat("SME Plug balance", balText(bal, "sme"), bal && bal.sme && bal.sme.balance != null && bal.sme.balance < 2000 ? "warn" : "") +
+        stat("Data purchases delivered", (o.byService && o.byService.data) || 0) +
+        stat("Profit on plans", naira(o.margin || 0), "good") +
+      "</div>" +
+      '<h3 class="fin__section">' + esc(providerLabel(bal)) + ' <span>airtime, electricity, cable</span></h3><div class="astat__grid">' +
+        stat(providerLabel(bal) + " balance", balText(bal, "base")) +
+      "</div>" +
       '<div class="utadm-balance">' +
-        (bal && bal.loading ? KT.spinner(16) + " Checking…"
-          : bal && bal.error ? '<span class="field__error">' + esc(bal.error) + "</span>"
-          : bal && bal.configured === false ? "Provider keys are not configured yet."
-          : bal ? "<strong>" + (bal.balance == null ? "Unavailable" : naira(bal.balance)) + "</strong> available with " + esc(bal.provider || "the provider")
-          : "Check how much float is left to deliver purchases.") +
-        ' <button type="button" class="btn btn--soft btn--sm" data-ut-balance>Check balance</button>' +
+        (bal && bal.error ? '<span class="field__error">' + esc(bal.error) + "</span>" : "") +
+        ' <button type="button" class="btn btn--soft btn--sm" data-ut-balance>' + (bal && bal.loading ? KT.spinner(14) + " Checking…" : "Refresh balances") + "</button>" +
       "</div></div>";
   }
 
@@ -517,6 +538,7 @@
     if ((el = t.closest("[data-ut-tab]"))) {
       state.tab = el.getAttribute("data-ut-tab");
       if (state.tab === "overview" && !state.overview) loadOverview();
+      if (state.tab === "overview" && !state.balance) loadBalances();
       if (state.tab === "settings" && !state.settings) loadSettings();
       if (state.tab === "prices" && !state.plans.rows) loadPlans();
       paint(); return;
@@ -528,11 +550,7 @@
     }
     if ((el = t.closest("[data-ut-status]"))) { state.status = el.getAttribute("data-ut-status"); state.openRef = null; loadList(); return; }
     if ((el = t.closest("[data-ut-open]"))) { openDetail(el.getAttribute("data-ut-open")); return; }
-    if ((el = t.closest("[data-ut-balance]"))) {
-      state.balance = { loading: true }; paint();
-      try { state.balance = await (await service()).balance(); } catch (err) { state.balance = { error: errText(err) }; }
-      paint(); return;
-    }
+    if (t.closest("[data-ut-balance]")) { loadBalances(); return; }
     if ((el = t.closest("[data-ut-act]"))) {
       var action = el.getAttribute("data-ut-act"), ref = el.getAttribute("data-ref");
       if (action === "refund" && !window.confirm("Refund this purchase to the customer's payment method?")) return;
