@@ -350,7 +350,7 @@ export function createNyra(env: (k: string) => string | undefined = (k) => Deno.
       }
       if (row.service === "data") {
         return interpretNyra(await call("POST", "/business/vas/data/purchase",
-          { phone_number: row.biller_code, bundle_id: row.variation_code, amount: row.amount }, requestId));
+          { phone_number: row.biller_code, bundle_id: row.variation_code, amount: row.provider_amount ?? row.amount }, requestId));
       }
       if (row.service === "electricity") {
         const pkg = await electricityPackage(row.provider, row.meter_type);
@@ -360,7 +360,7 @@ export function createNyra(env: (k: string) => string | undefined = (k) => Deno.
       }
       if (row.service === "cable") {
         return interpretNyra(await call("POST", "/business/vas/tv/pay",
-          { smart_card_number: row.biller_code, package_id: row.variation_code, amount: row.amount }, requestId));
+          { smart_card_number: row.biller_code, package_id: row.variation_code, amount: row.provider_amount ?? row.amount }, requestId));
       }
       return { state: "failed", code: "local", message: "Service not offered by this provider.", raw: null };
     },

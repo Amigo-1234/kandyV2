@@ -1,0 +1,25 @@
+# ==========================================================================
+# Kandy's Treats PRODUCTION — always revalidate site code
+# --------------------------------------------------------------------------
+# The live public_html/.htaccess (left over from WordPress/SpeedyCache) sends
+# .js/.css with a one-year Expires header, so browsers kept old code after a
+# release and mixed it with new code. This makes browsers check for a newer
+# copy on every visit (a cheap "304 Not Modified" when nothing changed).
+# Images and fonts keep their long cache.
+#
+# HOW TO INSTALL: cPanel → File Manager → public_html → .htaccess → Edit
+# (tick "Show Hidden Files" in Settings). Paste this block at the VERY END of
+# the file and Save. Deployments never upload, overwrite or delete .htaccess.
+# ==========================================================================
+<FilesMatch "\.(html|js|css|json|webmanifest)$">
+  <IfModule mod_expires.c>
+    ExpiresActive Off
+  </IfModule>
+  <IfModule mod_headers.c>
+    Header unset Expires
+    Header unset x-speedycache-source
+    Header unset Cache-Tag
+    Header unset CDN-Cache-Control
+    Header set Cache-Control "no-cache, must-revalidate"
+  </IfModule>
+</FilesMatch>

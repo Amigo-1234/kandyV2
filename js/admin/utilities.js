@@ -121,7 +121,7 @@
 
   function tabsHTML() {
     var tabs = [["transactions", "Transactions"]];
-    if (isManager()) tabs.push(["overview", "Overview"], ["settings", "Settings"]);
+    if (isManager()) tabs.push(["overview", "Overview"], ["prices", "Plan prices"], ["settings", "Settings"]);
     return '<div class="fin__tabs" role="tablist">' + tabs.map(function (t) {
       var on = state.tab === t[0];
       return '<button type="button" role="tab" class="chip' + (on ? " is-active" : "") + '" aria-selected="' + on +
@@ -239,6 +239,7 @@
         (state.overviewLoading ? " · updating…" : "") + "</p>" +
       '<div class="astat__grid">' +
         stat("Delivered", o.delivered) + stat("Sales value", naira(o.sales)) +
+        stat("Profit on plans", naira(o.margin || 0), "good") +
         stat("Service fees", naira(o.fees), "good") + stat("Provider cashback", naira(o.commission), "good") +
         stat("Needs attention", o.attention, o.attention ? "warn" : "") + stat("Refunded", o.refunded + " · " + naira(o.refundedAmount)) +
       "</div>" +
@@ -293,11 +294,176 @@
       }).join("") + "</div></div>";
   }
 
+  /* ---- Plan prices (owner sets what customers pay) ---------------------- */
+
+  var PRICE_NETS = [["mtn", "MTN"], ["airtel", "Airtel"], ["glo", "Glo"], ["9mobile", "9mobile"]];
+  var PRICE_CATS = [["all", "All"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]];
+
+  function planEdit(r) { return state.plans.dirty[r.code] || { sellPrice: r.sellPrice, enabled: r.enabled }; }
+  function planShown(r) {
+    var pl = state.plans, q = pl.q.trim().toLowerCase();
+    if (pl.cat !== "all" && (r.category || "monthly") !== pl.cat) return false;
+    return !q || r.name.toLowerCase().indexOf(q) !== -1;
+  }
+  function profitText(r, e) {
+    var sell = e.sellPrice == null ? r.cost : e.sellPrice;
+    var m = sell - r.cost;
+    return '<span class="' + (m > 0 ? "utprice--up" : m < 0 ? "utprice--down" : "utprice--zero") + '">' +
+      (m > 0 ? "+" : "") + naira(m) + "</span>";
+  }
+
+  function pricesHTML() {
+    var pl = state.plans;
+    var chips = '<div class="ochips" role="group" aria-label="Network">' + PRICE_NETS.map(function (n) {
+      return '<button class="chip' + (pl.provider === n[0] ? " is-active" : "") + '" type="button" data-utp-net="' + n[0] + '">' + n[1] + "</button>";
+    }).join("") + "</div>";
+    var head = '<div class="panel apanel">' +
+      '<p class="utadm-note">Set what customers pay for each data plan. <strong>Cost</strong> is what SME Plug charges you; ' +
+      "the difference is your profit on every sale. Leave a price empty to sell at cost. Untick <strong>Show</strong> to hide a plan from customers.</p>" + chips;
+    if (pl.error) return head + '<p class="field__error">' + esc(pl.error) + '</p><button class="btn btn--soft btn--sm" type="button" data-utp-reload>Try again</button></div>';
+    if (pl.loading || !pl.rows) return head + KT.skeleton.lines(6) + "</div>";
+
+    var rows = pl.rows.filter(planShown);
+    var dirtyN = Object.keys(pl.dirty).length;
+    return head +
+      '<div class="utprice__tools">' +
+        '<label class="field utprice__search"><span class="sr-only">Search plans</span>' +
+          '<input class="input" type="search" data-utp-q value="' + esc(pl.q) + '" placeholder="Search plans, e.g. 1GB"></label>' +
+        '<div class="ochips" role="group" aria-label="Validity">' + PRICE_CATS.map(function (c) {
+          return '<button class="chip' + (pl.cat === c[0] ? " is-active" : "") + '" type="button" data-utp-cat="' + c[0] + '">' + c[1] + "</button>";
+        }).join("") + "</div>" +
+        '<div class="utprice__bulk"><span>Cost +</span><input class="input" type="number" min="0" step="10" inputmode="numeric" data-utp-markup value="' + esc(pl.markup) + '" placeholder="50">' +
+          '<button class="btn btn--soft btn--sm" type="button" data-utp-apply>Apply to ' + rows.length + " shown</button></div>" +
+      "</div>" +
+      (rows.length
+        ? '<div class="wtx-wrap"><table class="wtx utprice"><thead><tr><th>Plan</th><th class="num">Cost</th><th class="num">Your price (₦)</th><th class="num">Profit</th><th>Show</th></tr></thead><tbody>' +
+          rows.map(function (r) {
+            var e = planEdit(r);
+            return '<tr data-utp-row="' + esc(r.code) + '" class="' + (e.enabled ? "" : "is-hidden") + (pl.dirty[r.code] ? " is-dirty" : "") + '">' +
+              '<td data-l="Plan">' + esc(r.name) + "</td>" +
+              '<td data-l="Cost" class="num">' + naira(r.cost) + "</td>" +
+              '<td data-l="Your price" class="num"><input class="input utprice__input" type="number" min="1" step="1" inputmode="numeric" data-utp-price="' + esc(r.code) + '" value="' + (e.sellPrice == null ? "" : e.sellPrice) + '" placeholder="' + r.cost + '"></td>' +
+              '<td data-l="Profit" class="num" data-utp-profit="' + esc(r.code) + '">' + profitText(r, e) + "</td>" +
+              '<td data-l="Show"><input type="checkbox" data-utp-show="' + esc(r.code) + '"' + (e.enabled ? " checked" : "") + ' aria-label="Show ' + esc(r.name) + ' to customers"></td></tr>';
+          }).join("") + "</tbody></table></div>"
+        : '<p class="odetail__muted">No plans match.</p>') +
+      '<div class="utprice__save">' +
+        '<span data-utp-count>' + (dirtyN ? dirtyN + " unsaved change" + (dirtyN === 1 ? "" : "s") : "No unsaved changes") + "</span>" +
+        '<button class="btn btn--ghost btn--sm" type="button" data-utp-discard' + (dirtyN ? "" : " disabled") + ">Discard</button>" +
+        '<button class="btn btn--primary" type="button" data-utp-save' + (dirtyN ? "" : " disabled") + ">Save prices</button>" +
+      "</div></div>";
+  }
+
+  async function loadPlans() {
+    var pl = state.plans, want = pl.provider;
+    pl.loading = true; pl.error = null; paint();
+    try {
+      var res = await (await service()).plans(want);
+      if (state.plans.provider !== want) return;
+      pl.rows = (res && res.plans) || [];
+    } catch (e) {
+      if (state.plans.provider !== want) return;
+      pl.error = errText(e);
+    }
+    pl.loading = false; paint();
+  }
+
+  function markDirty(code, patch) {
+    var pl = state.plans;
+    var r = pl.rows.filter(function (x) { return x.code === code; })[0];
+    if (!r) return;
+    var e = Object.assign({}, planEdit(r), patch);
+    if (e.sellPrice === r.sellPrice && e.enabled === r.enabled) delete pl.dirty[code];
+    else pl.dirty[code] = e;
+    var tr = KT.qs('[data-utp-row="' + CSS.escape(code) + '"]');
+    if (tr) {
+      tr.classList.toggle("is-dirty", !!pl.dirty[code]);
+      tr.classList.toggle("is-hidden", !e.enabled);
+      var cell = KT.qs('[data-utp-profit="' + CSS.escape(code) + '"]', tr);
+      if (cell) cell.innerHTML = profitText(r, e);
+    }
+    var n = Object.keys(pl.dirty).length;
+    var c = KT.qs("[data-utp-count]"); if (c) c.textContent = n ? n + " unsaved change" + (n === 1 ? "" : "s") : "No unsaved changes";
+    var sv = KT.qs("[data-utp-save]"); if (sv) sv.disabled = !n;
+    var dc = KT.qs("[data-utp-discard]"); if (dc) dc.disabled = !n;
+  }
+
+  async function savePlans(btn) {
+    var pl = state.plans;
+    var rows = Object.keys(pl.dirty).map(function (code) {
+      var e = pl.dirty[code];
+      return { code: code, sell_price: e.sellPrice == null ? null : e.sellPrice, enabled: e.enabled };
+    });
+    if (!rows.length) return;
+    var done = KT.busy(btn, "Saving…");
+    if (!done) return;
+    try {
+      await (await service()).savePlans(pl.provider, rows);
+      KT.toast("Saved " + rows.length + " plan price" + (rows.length === 1 ? "" : "s") + ". Customers see them within a minute.", "success");
+      pl.dirty = {};
+      await loadPlans();
+    } catch (e) {
+      done();
+      KT.toast(errText(e), "error", { duration: 6000 });
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    if (!state || state.tab !== "prices") return;
+    var t = /** @type {HTMLElement} */ (e.target);
+    if (!t || !t.closest) return;
+    var el, pl = state.plans;
+    if ((el = t.closest("[data-utp-net]"))) {
+      var net = el.getAttribute("data-utp-net");
+      if (net === pl.provider) return;
+      if (Object.keys(pl.dirty).length && !window.confirm("Discard your unsaved price changes for this network?")) return;
+      pl.provider = net; pl.rows = null; pl.dirty = {}; loadPlans(); return;
+    }
+    if ((el = t.closest("[data-utp-cat]"))) { pl.cat = el.getAttribute("data-utp-cat"); paint(); return; }
+    if (t.closest("[data-utp-reload]")) { loadPlans(); return; }
+    if (t.closest("[data-utp-discard]")) { pl.dirty = {}; paint(); return; }
+    if ((el = t.closest("[data-utp-save]"))) { savePlans(el); return; }
+    if (t.closest("[data-utp-apply]")) {
+      var add = Math.floor(Number(pl.markup));
+      if (!Number.isFinite(add) || add < 0) { KT.toast("Enter how much to add to each plan's cost.", "info"); return; }
+      pl.rows.filter(planShown).forEach(function (r) { markDirty(r.code, { sellPrice: r.cost + add }); });
+      paint();
+    }
+  });
+
+  document.addEventListener("input", function (e) {
+    if (!state || state.tab !== "prices") return;
+    var t = /** @type {HTMLInputElement} */ (e.target);
+    if (!t || !t.closest) return;
+    var code = t.getAttribute("data-utp-price");
+    if (code !== null) {
+      var v = t.value.trim();
+      var n = v === "" ? null : Math.floor(Number(v));
+      if (n !== null && (!Number.isFinite(n) || n < 1)) return;
+      markDirty(code, { sellPrice: n });
+      return;
+    }
+    if (t.hasAttribute("data-utp-markup")) { state.plans.markup = t.value; return; }
+    if (t.hasAttribute("data-utp-q")) {
+      state.plans.q = t.value; paint();
+      var again = /** @type {HTMLInputElement} */ (KT.qs("[data-utp-q]"));
+      if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    if (!state || state.tab !== "prices") return;
+    var t = /** @type {HTMLInputElement} */ (e.target);
+    var code = t && t.getAttribute && t.getAttribute("data-utp-show");
+    if (code) markDirty(code, { enabled: t.checked });
+  });
+
   function paint() {
     var host = KT.qs("[data-admin-page]");
     if (!host || !state) return;
     if (!state.backend) { host.innerHTML = headHTML() + setupHTML(); return; }
-    var body = state.tab === "overview" ? overviewHTML() : state.tab === "settings" ? settingsHTML() : transactionsHTML();
+    var body = state.tab === "overview" ? overviewHTML() : state.tab === "settings" ? settingsHTML()
+      : state.tab === "prices" ? pricesHTML() : transactionsHTML();
     host.innerHTML = headHTML() + tabsHTML() + body;
   }
 
@@ -352,6 +518,7 @@
       state.tab = el.getAttribute("data-ut-tab");
       if (state.tab === "overview" && !state.overview) loadOverview();
       if (state.tab === "settings" && !state.settings) loadSettings();
+      if (state.tab === "prices" && !state.plans.rows) loadPlans();
       paint(); return;
     }
     if ((el = t.closest("[data-ut-range]"))) {
@@ -445,7 +612,8 @@
       status: qp.status || "all", service: "all", search: "",
       list: { total: 0, rows: [] }, listLoading: true, listError: null,
       openRef: null, detail: null, detailLoading: false,
-      overview: null, overviewRange: "30d", overviewLoading: false, settings: null, balance: null
+      overview: null, overviewRange: "30d", overviewLoading: false, settings: null, balance: null,
+      plans: { provider: "mtn", rows: null, loading: false, error: null, q: "", cat: "all", markup: "", dirty: {} }
     };
     if (backend) {
       window.setTimeout(function () {

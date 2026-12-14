@@ -28,6 +28,7 @@ jobs:
           npm install --no-save --prefix /tmp/pg @electric-sql/pglite >/dev/null
           NODE_PATH=/tmp/pg/node_modules node tests/utilities-db.cjs
           NODE_PATH=/tmp/pg/node_modules node tests/reconciliation-db.cjs
+          NODE_PATH=/tmp/pg/node_modules node tests/plan-prices-db.cjs
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x

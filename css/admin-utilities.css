@@ -93,3 +93,18 @@
   .utadm-svc { grid-template-columns: 1fr auto; }
   .utadm-svc__range { display: none; }
 }
+
+/* Plan prices */
+.utprice__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 10px; }
+.utprice__search { flex: 1 1 220px; margin: 0; }
+.utprice__bulk { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; color: var(--ink-3); }
+.utprice__bulk .input { width: 90px; }
+.utprice__input { width: 110px; text-align: right; }
+.utprice tr.is-hidden td { opacity: 0.5; }
+.utprice tr.is-dirty td:first-child { box-shadow: inset 3px 0 0 var(--kt-pink-bright, #c9184a); }
+.utprice--up { color: #1b7f4b; font-weight: 600; }
+.utprice--down { color: #c0392b; font-weight: 600; }
+.utprice--zero { color: var(--ink-3); }
+.utprice__save { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  margin-top: 12px; padding: 12px 0 4px; background: var(--surface, #fff); border-top: 1px solid var(--line); }
+.utprice__save span { margin-right: auto; color: var(--ink-3); font-size: 0.86rem; }

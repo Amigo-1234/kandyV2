@@ -57,6 +57,13 @@ export const adminUtilitiesService = {
   },
   async setLive(live) { return unwrap(await supabase.rpc("admin_utility_set_live", { p_live: live })); },
 
+  /** Every plan with its provider cost, the owner's price and visibility. */
+  plans(provider, service = "data") { return act({ action: "plans", service, provider }); },
+  /** rows: [{ code, sell_price: number | null, enabled: boolean }] */
+  async savePlans(provider, rows, service = "data") {
+    return unwrap(await supabase.rpc("admin_utility_plan_save", { p_service: service, p_provider: provider, p_rows: rows }));
+  },
+
   recheck(reference) { return act({ action: "recheck", reference }); },
   refund(reference) { return act({ action: "refund", reference }); },
   balance() { return act({ action: "balance" }); }

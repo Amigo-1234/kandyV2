@@ -20,6 +20,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { json, CORS } from "../_shared/paystack.ts";
 import { Service } from "../_shared/bills.ts";
 import { createProvider } from "../_shared/providers.ts";
+import { priced } from "../_shared/pricing.ts";
 import { cleanAccount, deliver, localPhone, serviceClient, SERVICES } from "../_shared/utilities.ts";
 
 const provider = createProvider();
@@ -50,6 +51,7 @@ Deno.serve(async (req) => {
   let variationCode: string | null = null;
   let productName: string | null = null;
   let meterType: string | null = null;
+  let providerAmount: number | null = null;
 
   if (service === "airtime" || service === "data") {
     account = localPhone(b.account);
@@ -67,10 +69,12 @@ Deno.serve(async (req) => {
     productName = service === "electricity" ? `${meterType} meter` : null;
   } else {
     variationCode = String(b.variationCode ?? "").slice(0, 80);
-    const plans = await provider.variations(service, prov);
+    const db0 = serviceClient();
+    const plans = await priced(db0, service, prov, await provider.variations(service, prov));
     const plan = plans.find((p) => p.code === variationCode);
     if (!plan) return json({ error: "That plan is no longer available. Please choose again." }, 409);
-    amount = plan.price;                       // ← provider price, not the browser's
+    amount = plan.price;                       // ← the owner's price, never the browser's
+    providerAmount = plan.cost;                // ← what the provider is paid
     productName = plan.name;
   }
 
@@ -92,6 +96,13 @@ Deno.serve(async (req) => {
     const unavailable = /not live|not available/i.test(msg);
     return json({ error: msg || "Could not start this purchase.", code: unavailable ? "PAYMENTS_UNAVAILABLE" : "INVALID_REQUEST" },
       unavailable ? 503 : 400);
+  }
+
+  /* Record the provider's cost before delivery reads the row. */
+  if (providerAmount !== null) {
+    const { error: costErr } = await db.from("utility_transactions")
+      .update({ provider_amount: providerAmount }).eq("reference", opened.reference);
+    if (costErr) console.warn("[utilities-purchase] provider_amount not saved", opened.reference, costErr.message);
   }
 
   /* The Utility wallet is the only way to pay: debit and mark paid in one

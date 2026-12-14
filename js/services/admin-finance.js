@@ -83,7 +83,7 @@ export const adminFinanceService = {
   /**
    * Wallet overview. Read-only by construction: wallets and
    * wallet_transactions carry no client write policy at all, so this can only
-   * ever read. Adjusting a balance remains admin_adjust_wallet (owner only).
+   * ever read. Moving a balance is admin_wallet_transfer (owner only).
    */
   async wallets({ limit = 50 } = {}) {
     const { data, error } = await supabase
@@ -129,18 +129,28 @@ export const adminFinanceService = {
   },
 
   /**
-   * Manually credit or debit a customer's wallet. OWNER ONLY — the RPC
-   * (admin_adjust_wallet) refuses anyone below owner, requires a reason,
-   * cannot drive a balance below zero, and writes an audit row. `delta` is
-   * signed: positive credits the wallet, negative debits it. The amount is
-   * expressed in whole naira (the same unit balances are stored in).
+   * Move money between a customer's wallet and the OWNER's own wallet
+   * (admin_wallet_transfer, owner only). delta > 0 credits the customer from
+   * the owner's wallet; delta < 0 debits the customer into it. Both legs are
+   * written to the ledger and the audit log in one transaction; neither
+   * wallet can go below zero. Amounts are whole naira.
    */
   async adjustWallet(userId, delta, reason) {
-    const { data, error } = await supabase.rpc("admin_adjust_wallet", {
+    const { data, error } = await supabase.rpc("admin_wallet_transfer", {
       p_user_id: userId, p_delta: Math.trunc(Number(delta)), p_reason: String(reason || "")
     });
     if (error) throw error;
     return data;
+  },
+
+  /** The signed-in owner's own Kandy's wallet balance (readable by managers). */
+  async ownBalance() {
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth || !auth.user) return null;
+    const { data, error } = await supabase.from("wallets").select("balance")
+      .eq("user_id", auth.user.id).maybeSingle();
+    if (error) throw error;
+    return data ? Number(data.balance) || 0 : 0;
   },
 
   /** The EXISTING refund RPC. Admin+ enforced inside; idempotent; audited. */

@@ -58,6 +58,22 @@ done
 find "$OUT" -name '*.html' -print0 | xargs -0 env ASSET_REVISION="$COMMIT" perl -pi -e \
   's{(\bsrc=["\x27](?:\.\./)*(?:js/components/navbar|js/admin/nav|js/config/app|js/utilities/service|js/pages/utilities))\.js(?=["\x27])}{$1.$ENV{ASSET_REVISION}.js}g'
 
+# The admin app too: every admin page script, every admin-* service module
+# and the admin stylesheets get per-release names. The live host serves .js
+# with a one-year Expires header, so without this a browser kept last week's
+# admin-utilities.js next to this week's admin/utilities.js and sent the wrong
+# arguments ("invalid input syntax for type integer" on Utilities → Overview).
+# admin-* modules only import shared modules (supabase.js, …) whose names do
+# not change, so there is still exactly one Supabase client.
+for f in "$OUT"/js/admin/*.js "$OUT"/js/services/admin-*.js "$OUT"/css/admin*.css; do
+  case "$f" in *."$COMMIT".*) continue ;; esac
+  cp "$f" "${f%.*}.$COMMIT.${f##*.}"
+done
+find "$OUT" -name '*.html' -print0 | xargs -0 env ASSET_REVISION="$COMMIT" perl -pi -e \
+  's{(\b(?:src|href)=["\x27](?:\.\./)*(?:js/admin/[a-z0-9-]+|css/admin[a-z0-9-]*))\.(js|css)(?=["\x27])}{$1.$ENV{ASSET_REVISION}.$2}g'
+find "$OUT/js" -name '*.js' -print0 | xargs -0 env ASSET_REVISION="$COMMIT" perl -pi -e \
+  's{((?:\.\./services/|\./)admin-[a-z-]+)\.js(?=["\x27])}{$1.$ENV{ASSET_REVISION}.js}g'
+
 if [ "$TARGET" = "preview" ]; then
   KT="$OUT/js/core/kt.js"
   { printf 'window.KT_FORCE_PREVIEW = true; /* added by scripts/build-site.sh (preview) */\n'; cat "$KT"; } > "$KT.tmp"

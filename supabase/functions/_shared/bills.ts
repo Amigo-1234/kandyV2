@@ -39,6 +39,8 @@ export interface ProviderResult {
 }
 export interface PurchaseRow {
   service: Service; provider: string; biller_code: string; amount: number;
+  /** What the provider is paid when the owner sells a plan above cost. */
+  provider_amount?: number | null;
   variation_code?: string | null; meter_type?: string | null; contact_phone?: string | null;
 }
 export interface BillsProvider {
@@ -222,7 +224,7 @@ export function createVtpass(env: (k: string) => string | undefined = (k) => Den
       const id = sid(row.service, row.provider);
       if (!id) return { state: "failed", code: "local", message: "Unsupported provider.", raw: null };
       const phone = row.contact_phone || (row.service === "airtime" || row.service === "data" ? row.biller_code : "");
-      const body: Record<string, unknown> = { request_id: requestId, serviceID: id, amount: row.amount, phone };
+      const body: Record<string, unknown> = { request_id: requestId, serviceID: id, amount: row.provider_amount ?? row.amount, phone };
       if (row.service !== "airtime") body.billersCode = row.biller_code;
       if (row.service === "electricity") body.variation_code = row.meter_type;
       if (row.service === "data" || row.service === "cable" || row.service === "internet") body.variation_code = row.variation_code;

@@ -647,9 +647,10 @@
         '<div class="fin__modalpanel" role="dialog" aria-modal="true">' +
           "<h3>Adjust wallet balance</h3>" +
           '<p class="fin__warn">' + KT.icon("close", 16) +
-            "<span>This moves <strong>real money</strong> in the customer's wallet. " +
-            "It is recorded in the audit log and cannot be undone from here. " +
-            "Current balance: <strong>" + naira(a.balance) + "</strong>.</span></p>" +
+            "<span>This moves <strong>real money</strong> between this customer's wallet and <strong>your own wallet</strong>: " +
+            "a debit is paid into your wallet, a credit is taken from it. Recorded in the audit log.</span></p>" +
+          '<p class="fin__note"><span>Customer balance: <strong>' + naira(a.balance) + "</strong> · Your wallet: <strong>" +
+            (a.ownBalance == null ? "…" : naira(a.ownBalance)) + "</strong></span></p>" +
           '<div class="ochips" role="group" aria-label="Direction" style="margin-bottom:12px">' +
             '<button class="chip' + (!isDebit ? " is-active" : "") + '" type="button" data-wadjust-dir="credit">Credit (add)</button>' +
             '<button class="chip' + (isDebit ? " is-active" : "") + '" type="button" data-wadjust-dir="debit">Debit (take)</button>' +
@@ -660,11 +661,10 @@
           '<label class="field"><span class="field__label">Reason (required, recorded in the audit log)</span>' +
             '<input class="input" data-wadjust-reason value="' + esc(a.reason || "") + '" ' +
               'placeholder="Why is this being ' + (isDebit ? "debited" : "credited") + '?"></label>' +
-          (isDebit
-            ? '<p class="fin__note">' + KT.icon("lock", 15) +
-              "<span>A debit cannot take the balance below " + naira(0) +
-              ". The customer's available balance is " + naira(a.balance) + ".</span></p>"
-            : "") +
+          '<p class="fin__note">' + KT.icon("lock", 15) + "<span>" + (isDebit
+              ? "Takes up to " + naira(a.balance) + " from the customer and adds it to your wallet."
+              : "Takes the amount from your wallet" + (a.ownBalance == null ? "" : " (up to " + naira(a.ownBalance) + ")") +
+                " and adds it to the customer's.") + "</span></p>" +
           '<div class="fin__modalactions">' +
             '<button class="btn btn--ghost" type="button" data-wadjust-cancel>Cancel</button>' +
             '<button class="btn btn--primary' + (isDebit ? " odanger-solid" : "") + '" type="button" data-wadjust-confirm>' +
@@ -807,6 +807,10 @@
         naira(a.balance) + "). It would take the wallet below zero.", "error", { duration: 6000 });
       return;
     }
+    if (a.dir === "credit" && a.ownBalance != null && amount > a.ownBalance) {
+      KT.toast("Your wallet has " + naira(a.ownBalance) + " — not enough to credit " + naira(amount) + ".", "error", { duration: 6000 });
+      return;
+    }
     var delta = a.dir === "debit" ? -amount : amount;
     var userId = a.userId;
     var done = KT.busy(btn, a.dir === "debit" ? "Debiting…" : "Crediting…");
@@ -814,8 +818,8 @@
     try {
       var out = await svc.adjustWallet(userId, delta, a.reason);
       state.adjust = null;
-      KT.toast((delta < 0 ? "Debited " : "Credited ") + naira(amount) +
-        ". New balance: " + naira((out && out.balance_after) || 0) + ".", "success",
+      KT.toast((delta < 0 ? "Debited " + naira(amount) + " into your wallet" : "Credited " + naira(amount) + " from your wallet") +
+        ". Customer: " + naira((out && out.balance_after) || 0) + " · You: " + naira((out && out.owner_balance) || 0) + ".", "success",
         { duration: 6000 });
       /* Refresh the open ledger and the directory totals so the new row shows. */
       await openWallet(userId);
@@ -909,8 +913,13 @@
       if (role() !== "owner") { KT.toast("Only the owner can adjust a wallet balance.", "error"); return; }
       var wl = (state.w.hist && state.w.hist.wallet) || {};
       state.adjust = { userId: wadj.getAttribute("data-wadjust"),
-                       balance: Number(wl.balance) || 0, dir: "credit", amount: "", reason: "" };
+                       balance: Number(wl.balance) || 0, ownBalance: null, dir: "credit", amount: "", reason: "" };
       paint();
+      var adj = state.adjust;
+      svc.ownBalance().then(function (b) {
+        if (state.adjust !== adj) return;
+        captureAdjustInputs(); adj.ownBalance = b; paint();
+      }).catch(function () { /* the server still enforces it */ });
       var amt = KT.qs("[data-wadjust-amount]"); if (amt) amt.focus();
       return;
     }

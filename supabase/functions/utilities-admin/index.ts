@@ -13,6 +13,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { json, CORS } from "../_shared/paystack.ts";
 import { createProvider } from "../_shared/providers.ts";
 import { recheck, refund, serviceClient } from "../_shared/utilities.ts";
+import { forAdmin } from "../_shared/pricing.ts";
+import { Service } from "../_shared/bills.ts";
 
 const provider = createProvider();
 
@@ -25,7 +27,7 @@ Deno.serve(async (req) => {
   const { data: canAct } = await asCaller.rpc("admin_utility_can_act");
   if (canAct !== true) return json({ error: "Not allowed." }, 403);
 
-  let b: { action?: string; reference?: string };
+  let b: { action?: string; reference?: string; service?: string; provider?: string };
   try { b = await req.json(); } catch { return json({ error: "Invalid request." }, 400); }
   const db = serviceClient();
 
@@ -34,10 +36,21 @@ Deno.serve(async (req) => {
     return json({ configured: true, provider: provider.name, balance: await provider.balance() });
   }
 
+  if (b.action === "plans") {
+    const service = String(b.service ?? "data") as Service;
+    const prov = String(b.provider ?? "");
+    if (!["data", "cable"].includes(service) || !provider.supports(service, prov)) {
+      return json({ error: "Unknown service or provider." }, 400);
+    }
+    const list = await provider.variations(service, prov);
+    if (!list.length) return json({ error: "The provider's plans are unavailable right now." }, 502);
+    return json({ service, provider: prov, plans: await forAdmin(db, service, prov, list) });
+  }
+
   const reference = String(b.reference ?? "");
   if (!/^KTU-[0-9A-F]{18}$/.test(reference)) return json({ error: "Invalid reference." }, 400);
   const { data: row } = await db.from("utility_transactions")
-    .select("reference, status, provider_request_id, provider_txn_id, paid_at, service, provider, biller_code, amount, variation_code, meter_type, contact_phone")
+    .select("reference, status, provider_request_id, provider_txn_id, paid_at, service, provider, biller_code, amount, provider_amount, variation_code, meter_type, contact_phone")
     .eq("reference", reference).maybeSingle();
   if (!row) return json({ error: "Not found." }, 404);
 
