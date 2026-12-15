@@ -29,7 +29,7 @@
      SMEPLUG_API_KEY        the bearer key from the SME Plug dashboard
      SMEPLUG_BASE_URL       optional override (defaults to the live base above)
    ========================================================================== */
-import { BillsProvider, ProviderResult, PurchaseRow, Service, Variation, VerifyResult, describePlan } from "./bills.ts";
+import { BillsProvider, ProviderResult, PurchaseRow, Service, Variation, VerifyResult, cleanPlanName, describePlan } from "./bills.ts";
 
 /* Kandy's provider ids → SME Plug numeric network ids (GET /networks). */
 const NETWORK_ID: Record<string, number> = { mtn: 1, airtel: 2, "9mobile": 3, glo: 4 };
@@ -146,7 +146,7 @@ export function createSmePlug(env: (k: string) => string | undefined = (k) => De
       if (plans.length) console.info(`[smeplug] sample ${provider} plan: ${JSON.stringify(plans[0]).slice(0, 300)}`);
       return plans.map((p: any) => {
         const price = num(p.price ?? p.amount);
-        const name = String(p.name ?? "").trim();
+        const name = cleanPlanName(String(p.name ?? ""));
         const code = p.id ?? p.plan_id ?? p.code;
         return price && price > 0 && code != null && name
           ? { code: String(code), name, price: Math.ceil(price), ...describePlan(name) }

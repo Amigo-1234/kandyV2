@@ -20,6 +20,12 @@
 (function (KT) {
   "use strict";
 
+  /* Never show a provider's own price inside a plan name (e.g. "- N3,395.00"). */
+  function cleanPlanName(s) {
+    return String(s == null ? "" : s).replace(/\s*[-–—:@]?\s*(?:\b(?:NGN|N)(?=\s?\d)|₦)\s?\d[\d,]*(?:\.\d+)?/gi, "")
+      .replace(/\(\s*\)/g, "").replace(/\s{2,}/g, " ").replace(/\s*[-–—:]\s*$/, "").trim();
+  }
+
   KT.pages = KT.pages || {};
 
   var svc, ui, flows, rules;
@@ -1043,7 +1049,7 @@
               ui.rows([
                 { label: "Account", value: t.account },
                 t.customerName ? { label: "Customer", value: t.customerName } : null,
-                t.product ? { label: "Product", value: t.product } : null,
+                t.product ? { label: "Product", value: cleanPlanName(t.product) } : null,
                 { label: "Amount", value: KT.naira(t.amount) },
                 t.fee ? { label: "Service fee", value: KT.naira(t.fee) } : null,
                 { label: "Total paid", value: KT.naira(t.total), strong: true },

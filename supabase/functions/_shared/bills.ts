@@ -128,6 +128,18 @@ export function interpretVtpass(body: any): ProviderResult {
   return { state: "pending", ...base };           // unknown → ask again later
 }
 
+/** Remove any price a provider wrote into a plan's name ("7GB Monthly - N3,395.00",
+ *  "2.5GB Daily - N500 [Awoof]", "1GB @N300"). Customers only ever see Kandy's
+ *  price, never the provider's cost. */
+export function cleanPlanName(raw: string): string {
+  return String(raw ?? "")
+    .replace(/\s*[-–—:@]?\s*(?:\b(?:NGN|N)(?=\s?\d)|₦)\s?\d[\d,]*(?:\.\d+)?/gi, "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s*[-–—:]\s*$/, "")
+    .trim();
+}
+
 /** "MTN Data 1GB - 7 Days" → category/volume/validity for the plan screen. */
 export function describePlan(name: string): { category: string; volume?: string; validity?: string } {
   const vol = name.match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB)/i);

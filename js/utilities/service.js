@@ -27,6 +27,12 @@
 (function (KT) {
   "use strict";
 
+  /* Never show a provider's own price inside a plan name (e.g. "- N3,395.00"). */
+  function cleanPlanName(s) {
+    return String(s == null ? "" : s).replace(/\s*[-–—:@]?\s*(?:\b(?:NGN|N)(?=\s?\d)|₦)\s?\d[\d,]*(?:\.\d+)?/gi, "")
+      .replace(/\(\s*\)/g, "").replace(/\s{2,}/g, " ").replace(/\s*[-–—:]\s*$/, "").trim();
+  }
+
   /**
    * @typedef {"airtime"|"data"|"electricity"|"cable"|"internet"} UtilityKind
    *
@@ -251,7 +257,7 @@
       history: function () {
         return api().history().then(function (rows) {
           return rows.map(function (t) {
-            return { id: t.id, service: t.service, provider: t.provider, account: t.account, product: t.product,
+            return { id: t.id, service: t.service, provider: t.provider, account: t.account, product: cleanPlanName(t.product),
               amount: t.total, status: t.status, createdAt: t.createdAt, token: t.token };
           });
         });

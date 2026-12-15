@@ -11,6 +11,12 @@
 (function (KT) {
   "use strict";
 
+  /* Never show a provider's own price inside a plan name (e.g. "- N3,395.00"). */
+  function cleanPlanName(s) {
+    return String(s == null ? "" : s).replace(/\s*[-–—:@]?\s*(?:\b(?:NGN|N)(?=\s?\d)|₦)\s?\d[\d,]*(?:\.\d+)?/gi, "")
+      .replace(/\(\s*\)/g, "").replace(/\s{2,}/g, " ").replace(/\s*[-–—:]\s*$/, "").trim();
+  }
+
   KT.admin = KT.admin || {};
 
   var svc = null;
@@ -146,7 +152,7 @@
       '<button type="button" class="utadm-row__main" data-ut-open="' + esc(t.reference) + '" aria-expanded="' + open + '">' +
         '<span class="utadm-row__icon">' + KT.icon(SERVICE_ICON[t.service] || "receipt", 18) + "</span>" +
         '<span class="utadm-row__what"><strong>' + esc(SERVICE_LABEL[t.service] || t.service) + " · " + esc(String(t.provider).toUpperCase()) +
-          "</strong><small>" + esc(t.account) + (t.product ? " · " + esc(t.product) : "") + "</small></span>" +
+          "</strong><small>" + esc(t.account) + (t.product ? " · " + esc(cleanPlanName(t.product)) : "") + "</small></span>" +
         '<span class="utadm-row__who"><strong>' + esc(t.customer || "—") + "</strong><small>" + esc(when(t.createdAt)) + "</small></span>" +
         '<span class="utadm-row__amt"><strong>' + naira(t.total) + "</strong>" +
           (t.fee ? "<small>incl. " + naira(t.fee) + " fee</small>" : "<small>&nbsp;</small>") + "</span>" +
