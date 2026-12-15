@@ -166,9 +166,12 @@ jobs:
           set -euo pipefail
           keep=5; [ "$TARGET" = "production" ] && keep=3
           stamp="$(date -u +%Y%m%d-%H%M%S)-${DEPLOY_SHA:0:7}"
-          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" -o BatchMode=yes "$USER@$HOST" \
+          # Keep-alives: the host drops an SSH session that stays silent for
+          # ~2 minutes, which the backup tar does while it compresses.
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" -o BatchMode=yes \
+            -o ServerAliveInterval=20 -o ServerAliveCountMax=15 "$USER@$HOST" \
             "set -e; d=\$HOME/deploy-backups/$TARGET; mkdir -p \"\$d\"; \
-             if [ -d '$DEPLOY_PATH' ]; then tar -czf \"\$d/$stamp.tar.gz\" -C '$DEPLOY_PATH' --exclude=./branches . ; fi; \
+             if [ -d '$DEPLOY_PATH' ]; then tar -czf \"\$d/$stamp.tar.gz\" -C '$DEPLOY_PATH' --exclude=./branches --exclude=./preview.kandystreats.com.ng . ; fi; \
              ls -1t \"\$d\"/*.tar.gz 2>/dev/null | tail -n +$((keep + 1)) | xargs -r rm -f --; ls -1t \"\$d\" | head -n $keep"
 
       - name: Upload (SSH + tar)
@@ -188,7 +191,7 @@ jobs:
           name="$TARGET-${DEPLOY_SHA:0:12}"
           chmod -R u=rwX,go=rX dist
           tar -C dist -czf "$RUNNER_TEMP/site.tgz" .
-          SSH=(ssh -i "$HOME/.ssh/deploy_key" -p "${PORT:-22}" -o BatchMode=yes "$USER@$HOST")
+          SSH=(ssh -i "$HOME/.ssh/deploy_key" -p "${PORT:-22}" -o BatchMode=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=15 "$USER@$HOST")
           "${SSH[@]}" "mkdir -p ~/deploy-staging && cat > ~/deploy-staging/$name.tgz" < "$RUNNER_TEMP/site.tgz"
           "${SSH[@]}" "bash -s -- '$dest' '$mirror' '$name'" <<'REMOTE'
           set -euo pipefail
